@@ -1,0 +1,77 @@
+# LIonTune
+
+A physics-based car tuning and driving simulator that runs in the browser. The core loop is **Tune → Drive → Measure → Improve**: every tuning change must affect the physics, and the player must be able to measure the difference.
+
+## Status
+
+No application code yet. Next up is Phase 1. Update this section and add the real install, dev, test and build commands here when the app is scaffolded.
+
+## First version
+
+- One highly configurable fictional sports sedan, one testing ground, one detailed tuning garage.
+- 60 FPS on a MacBook Pro.
+- Works offline. No backend, accounts or paid services: total running cost is $0.
+
+## Stack
+
+- Vite, TypeScript, React, Tailwind CSS
+- Three.js for rendering, Rapier for rigid-body physics
+- Custom TypeScript for vehicle dynamics
+- Web Audio API for engine sound, IndexedDB for saved configurations
+- Blender for 3D models
+
+Use free and open-source dependencies and assets only.
+
+## Physics
+
+```
+driver input → engine → transmission → differential → tyre forces
+suspension, road surface → tyre forces
+tyre forces, aerodynamics → Rapier → rendering and telemetry
+telemetry → tuning dashboard
+```
+
+- Simplified versions of established models: Pacejka-inspired tyres, raycast suspension, weight transfer, torque curves, turbo spool, aerodynamic drag, wheel slip.
+- Keep vehicle dynamics free of React and Three.js imports, so they can be tested without a browser.
+- Step the simulation at a fixed timestep, independent of frame rate, so measured runs are repeatable.
+- Use SI units inside the simulation. Convert to km/h, hp and bar only for display.
+- Performance figures (0–100 km/h, quarter mile, braking distance) must come from the simulation. Never hard-code them.
+
+## Tuning parameters
+
+| Category | Parameters |
+|---|---|
+| Engine | Displacement, RPM limit, torque curve |
+| Turbo | Boost pressure, lag |
+| ECU | Throttle response, power delivery |
+| Transmission | Individual gear ratios, final drive |
+| Drivetrain | FWD, RWD, AWD, differential |
+| Suspension | Spring stiffness, damping, ride height |
+| Wheels | Tyre pressure, width, grip |
+| Alignment | Camber, toe |
+| Brakes | Force, front/rear bias |
+| Aerodynamics | Drag coefficient, downforce |
+| Weight | Mass, weight distribution |
+
+## Roadmap
+
+1. Drivable 3D car and testing ground
+2. Engine, gearbox and drivetrain
+3. Tuning garage and live adjustments
+4. Dyno, telemetry and performance tests
+5. Advanced tyre and suspension physics
+6. Graphics, sound and optimization
+
+Work on the current phase only, unless the task says otherwise.
+
+Later, not part of the first version: drag strip, highway, skidpad, racing circuit, G29 wheel support, AI race engineer.
+
+## Out of scope
+
+Soft-body deformation, realistic collision damage, traffic AI, multiplayer, large open-world cities, licensed car models, photorealistic graphics.
+
+## Cloud sessions
+
+- Repository hooks and `.mcp.json` don't load in Claude Projects threads. Install dependencies yourself before running anything.
+- For browser checks, use the preinstalled Chrome at `/usr/bin/google-chrome` instead of downloading another browser.
+- Don't report frame rates from a cloud machine as evidence for the 60 FPS target. That has to be measured on the MacBook.
