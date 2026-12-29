@@ -75,3 +75,17 @@ Soft-body deformation, realistic collision damage, traffic AI, multiplayer, larg
 - Repository hooks and `.mcp.json` don't load in Claude Projects threads. Install dependencies yourself before running anything.
 - For browser checks, use the preinstalled Chrome at `/usr/bin/google-chrome` instead of downloading another browser.
 - Don't report frame rates from a cloud machine as evidence for the 60 FPS target. That has to be measured on the MacBook.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in this repo's GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels, unchanged. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.
