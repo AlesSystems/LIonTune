@@ -9,6 +9,11 @@ export const GRAVITY = 9.80665
 /** Loads Rapier and returns an empty world that advances by one STEP at a time. */
 export async function createPhysicsWorld(): Promise<RAPIER.World> {
   await RAPIER.init()
+  return emptyWorld()
+}
+
+/** Another such world, once Rapier is loaded. */
+export function emptyWorld(): RAPIER.World {
   const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 })
   world.timestep = STEP
   return world
