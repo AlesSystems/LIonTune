@@ -34,3 +34,7 @@ export function record(session: DriveSession, held: HeldControls, seconds: numbe
 
 /** The values of a Ready-made setup. */
 export const named = (name: string) => readyMadeSetups.find((choice) => choice.name === name)!.setup
+
+/** The gears it changes to over a run. */
+export const gearChanges = (run: Snapshot[]) =>
+  run.flatMap((after, i) => (i > 0 && run[i - 1]!.gear !== after.gear ? [after.gear] : []))

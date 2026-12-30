@@ -1,6 +1,6 @@
 /** The Automatic: which gear it wants, from the wheels, the road speed and the pedals. */
 import { allowedShare, boosted, shiftPoints, torquePerVolume, type SteadyBoost } from './engine'
-import { GRAVITY, ROLLING_SPEED } from './physicsWorld'
+import { GRAVITY, ROLLING_SPEED, STEP } from './physicsWorld'
 import { frontShare, fromRpm, type Setup } from './setup'
 
 /** With the pedal up, it changes down below this engine speed. */
@@ -27,6 +27,10 @@ const ROAD_SPEED_CHANGE = 0.25
 const LEAST_ROAD_SPEED_CHANGE = 3
 /** Above this acceleration sideways, in m/s², the tyres are busy cornering. */
 const CORNERING = 1
+/** Steering across from one side to the other takes less than this, in s, so it is still a turn. */
+const STRAIGHT_FOR = 0.3
+/** The driven wheels no longer spin once they turn less than this much faster than the road. */
+const GRIPPING = 1.1
 
 export interface Rolling {
   /** The driven wheels' spin speed, each axle weighted by its share of the torque, in rad/s. */
@@ -90,23 +94,30 @@ export function createAutomatic(setup: Setup, steadyBoost: SteadyBoost) {
 
   /**
    * Road speed at the last change up, if wheelspin caused it, or null once that
-   * speed has changed enough.
+   * speed has changed enough or the turn it happened in is over.
    */
   let spunUpAt: number | null = null
   /**
    * The pedal chose the gear engaged: by changing down to it, or by being pressed
-   * in it while the Sedan rolled. Wheelspin then changes up only if the next gear
-   * can use as much push, as otherwise it would be straight back.
+   * in it while the Sedan rolled. On a straight, wheelspin then changes up only if
+   * the next gear can use as much push, as otherwise it would be straight back. In a
+   * turn it always does: the inside wheel could spin at the limit for as long as the
+   * turn lasts.
    */
   let chosen = false
   let wasPressed = false
   /**
-   * Wheelspin has changed up since the pedal was pressed. Until it is lifted, no
-   * gear that would push harder than the tyres can carry is taken: it would most
-   * likely spin its way out again, as in a launch while the boost builds. Nor,
-   * while cornering, one that pushes harder than the grip left over from turning.
+   * Wheelspin has changed up since the pedal was pressed. Until it is lifted, or the
+   * turn it happened in is over, no gear that would push harder than the tyres can
+   * carry is taken: it would most likely spin its way out again, as in a launch
+   * while the boost builds. Nor, while cornering, one that pushes harder than the
+   * grip left over from turning.
    */
   let spunWhilePressed = false
+  /** Seconds since the Sedan last cornered. */
+  let straightFor = Infinity
+  /** The last wheelspin change up came in a turn, so coming out of it ends its hold. */
+  let spunInTurn = false
 
   /**
    * The gear for the next step, given the one engaged. It changes up by the
@@ -121,15 +132,26 @@ export function createAutomatic(setup: Setup, steadyBoost: SteadyBoost) {
     wasPressed = pressed
     if (!pressed) spunWhilePressed = false
 
+    straightFor = cornering > CORNERING ? 0 : straightFor + STEP
+    const turning = straightFor < STRAIGHT_FOR
+    if (spunInTurn && !turning && driven * setup.wheelRadius < GRIPPING * road) {
+      spunInTurn = false
+      spunUpAt = null
+      spunWhilePressed = false
+    }
+
     /** The driven wheels' speed if they didn't slip. */
     const rolled = road / setup.wheelRadius
     /** The road speed alone is well short of a change up. */
     const spinning = rolled * overall(gear) < SPUN_UP * points[gear - 1]!
     const past = driven * overall(gear) > points[gear - 1]!
-    if (past && !(chosen && spinning && usablePush(gear + 1, rolled) < usablePush(gear, rolled))) {
+    const better =
+      chosen && !turning && spinning && usablePush(gear, rolled) > usablePush(gear + 1, rolled)
+    if (past && !better) {
       let higher = gear + 1
       while (driven * overall(higher) >= points[higher - 1]!) higher++
       spunUpAt = spinning ? road : null
+      spunInTurn = spinning && turning
       spunWhilePressed ||= spinning && pressed
       chosen = false
       return higher

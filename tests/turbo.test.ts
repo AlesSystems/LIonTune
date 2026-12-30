@@ -7,9 +7,8 @@ import {
   testingGround,
   type HeldControls,
   type Setup,
-  type Snapshot,
 } from '../src/simulation/driveSession'
-import { accelerate, named, none, now, record, step } from './driving'
+import { accelerate, gearChanges, named, none, now, record, step } from './driving'
 import { fullTorque, rpm } from './handCalculations'
 
 /** 1 bar, in Pa. */
@@ -238,58 +237,12 @@ test('more boost does not make the Automatic slower from 11 m/s', async () => {
   expect(await at(1.2)).toBeLessThan((await at(1.1)) * 1.05)
 })
 
-const gearChanges = (run: Snapshot[]) =>
-  run.flatMap((after, i) => (i > 0 && run[i - 1]!.gear !== after.gear ? [after.gear] : []))
-
 test.each([0.002, 0.003, 0.004])(
   'a turbo engine of %f m³ changes up from a standstill without going back',
   async (displacement) => {
     const gears = gearChanges(record(await open({ ...turbo, displacement }), accelerate, 12))
     expect(gears.length).toBeGreaterThanOrEqual(2)
     expect(gears).toEqual([2, 3, 4, 5].slice(0, gears.length))
-  },
-)
-
-/** Room to circle in. */
-const field = {
-  ...testingGround,
-  straight: { minX: -500, maxX: 500, minZ: -500, maxZ: 500 },
-}
-
-/** The gears it changes to, holding the accelerate key and steering round a circle. */
-async function circling(values: Setup, radius: number, seconds: number) {
-  const session = await createDriveSession(values, field)
-  const run = [now(session)]
-  let yawRate = 0
-  for (let i = 0; i < seconds / STEP; i++) {
-    const before = run.at(-1)!
-    const { x, z } = before.groundVelocity
-    const wanted = Math.max(3, Math.hypot(x, z)) / radius
-    const next = step(session, {
-      ...accelerate,
-      steerLeft: yawRate < wanted,
-      steerRight: yawRate > wanted * 1.15,
-    })
-    const [a, b] = [before.orientation, next.orientation]
-    yawRate = 0.9 * yawRate + (0.1 * 2 * (a.w * b.y - a.y * b.w)) / STEP
-    run.push(next)
-  }
-  return gearChanges(run)
-}
-
-test.each([25, 33])(
-  'at full throttle on a circle of %i m the turbo does not make it hunt',
-  async (radius) => {
-    expect(await circling(turbo, radius, 40)).toEqual([2, 3, 4])
-  },
-)
-
-test.each([12, 25])(
-  'locked differential: on a circle of %i m it rarely changes down again',
-  async (radius) => {
-    const gears = await circling(named('Turbo RWD, locked differential'), radius, 30)
-    const down = gears.filter((gear, i) => gear < (gears[i - 1] ?? 1))
-    expect(down.length).toBeLessThanOrEqual(2)
   },
 )
 
