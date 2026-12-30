@@ -1,0 +1,40 @@
+import type { HeldControls } from '../simulation/driveSession'
+
+const KEYS: Record<string, keyof HeldControls> = {
+  KeyW: 'accelerate',
+  ArrowUp: 'accelerate',
+  KeyS: 'brake',
+  ArrowDown: 'brake',
+  KeyR: 'reset',
+}
+
+/** Listens to the keyboard and returns a reader of the controls now held. */
+export function createKeyboard(): () => HeldControls {
+  const down = new Set<string>()
+
+  // macOS browsers report no release for a letter let go while Cmd is held, so
+  // forget every key when Cmd goes down or up.
+  const clearOnMeta = (event: KeyboardEvent) => {
+    if (event.key === 'Meta') down.clear()
+  }
+  window.addEventListener('keydown', clearOnMeta)
+  window.addEventListener('keyup', clearOnMeta)
+
+  window.addEventListener('keydown', (event) => {
+    if (!Object.hasOwn(KEYS, event.code)) return
+    // Leave browser shortcuts such as Cmd+R alone.
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    // Arrows would otherwise scroll the page.
+    if (event.code.startsWith('Arrow')) event.preventDefault()
+    down.add(event.code)
+  })
+  window.addEventListener('keyup', (event) => down.delete(event.code))
+  // Releases that happen while another window has focus are never reported.
+  window.addEventListener('blur', () => down.clear())
+
+  return () => {
+    const held = { accelerate: false, brake: false, reset: false }
+    for (const code of down) held[KEYS[code]!] = true
+    return held
+  }
+}

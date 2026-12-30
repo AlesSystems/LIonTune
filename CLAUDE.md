@@ -4,7 +4,7 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-Phase 1 in progress. The app is scaffolded and shows an empty daylight scene; there is no car or driving yet.
+Phase 1 in progress. A plain box Sedan drives in a straight line on flat ground with the keyboard: no steering, Testing ground or HUD yet.
 
 ## Commands
 
@@ -19,8 +19,9 @@ Needs Node 22 (22.12 or later), 24, or 26 and later.
 
 ## Structure
 
-- `src/main.tsx`: mounts the scene into a full-window canvas and React above it
-- `src/simulation/`: physics. No React, Three.js or browser features
+- `src/main.tsx`: starts the drive in a full-window canvas and mounts React above it
+- `src/simulation/`: physics. No React, Three.js or browser features. `driveSession.ts` is its only entry for the scene and tests
+- `src/input/`: reports which controls the keyboard holds
 - `src/scene/`: plain Three.js; its frame loop runs outside React
 - `src/interface/`: React, for menus and on-screen text
 - `tests/`: Vitest tests, run in Node
