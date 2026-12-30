@@ -201,17 +201,23 @@ test('at full lock and full throttle a spinning inside wheel does not make it hu
   expect(away.at(-1)!.forwardSpeed).toBeGreaterThan(circling.at(-1)!.forwardSpeed + 5)
 })
 
-test.each([25, 33])('at full throttle on a circle of %i m it does not hunt', async (radius) => {
-  const session = await createDriveSession(setup, field)
+/** Steers around a circle with taps left and right, and returns every snapshot. */
+function circle(
+  session: DriveSession,
+  radius: number,
+  seconds: number,
+  pedal: (snapshot: Snapshot) => boolean,
+) {
   let snapshot = now(session)
   let yawRate = 0
   const run = [snapshot]
-  for (let i = 0; i < 40 / STEP; i++) {
-    // Taps left and right to turn at the rate that the circle takes.
+  for (let i = 0; i < seconds / STEP; i++) {
+    // The rate of turning that the circle takes at this speed.
     const { x, z } = snapshot.groundVelocity
     const wanted = Math.max(3, Math.hypot(x, z)) / radius
     const next = step(session, {
-      ...accelerate,
+      ...none,
+      accelerate: pedal(snapshot),
       steerLeft: yawRate < wanted,
       steerRight: yawRate > wanted * 1.15,
     })
@@ -221,7 +227,28 @@ test.each([25, 33])('at full throttle on a circle of %i m it does not hunt', asy
     snapshot = next
     run.push(snapshot)
   }
+  return run
+}
+
+test.each([25, 33])('at full throttle on a circle of %i m it does not hunt', async (radius) => {
+  const run = circle(await createDriveSession(setup, field), radius, 40, () => true)
   expect(changes(run).map(({ after }) => after.gear)).toEqual([2, 3])
+})
+
+test.each([
+  [15, 9.2],
+  [20, 10.8],
+  [25, 12.2],
+])('tapping accelerate on a circle of %i m to keep %f m/s does not hunt', async (radius, speed) => {
+  // Pressed until 1 m/s faster, then released until back at the speed.
+  let pressed = true
+  const run = circle(await createDriveSession(setup, field), radius, 30, (s) => {
+    const now = Math.hypot(s.groundVelocity.x, s.groundVelocity.z)
+    if (now > speed + 1) pressed = false
+    else if (now < speed) pressed = true
+    return pressed
+  })
+  expect(changes(run.slice(Math.round(14 / STEP)))).toEqual([])
 })
 
 test.each([0.003, 0.004])(

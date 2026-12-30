@@ -8,9 +8,10 @@ const LOW_SPEED = fromRpm(1400)
 /** With the pedal down, only if the engine lands this far under the lower gear's Shift point. */
 const CHANGE_DOWN_MARGIN = 0.9
 /**
- * After changing up, a pedal still held doesn't bring a lower gear back until the
- * road speed has changed by this share. Otherwise a spinning inside wheel, which
- * makes it change up and then stops spinning, would send it back and forth.
+ * After a change up caused by wheelspin, the pedal doesn't bring a lower gear back
+ * until the road speed has changed by this share. Otherwise a spinning inside
+ * wheel, which makes it change up and then stops spinning, would send it back and
+ * forth. Wheelspin only affects the choice of gear, never the engine's torque.
  */
 const ROAD_SPEED_CHANGE = 0.25
 
@@ -42,8 +43,11 @@ export function createAutomatic(setup: Setup) {
       tyrePush,
   )
 
-  /** Road speed at the last change up, or null once it has changed enough or the pedal is up. */
-  let changedUpAt: number | null = null
+  /**
+   * Road speed at the last change up, if wheelspin caused it, or null once that
+   * speed has changed enough.
+   */
+  let spunUpAt: number | null = null
 
   /**
    * The gear for the next step, given the one engaged. It changes up by the
@@ -51,21 +55,20 @@ export function createAutomatic(setup: Setup) {
    * that rear wheels locked by the handbrake don't pick 1st at speed.
    */
   return function nextGear(gear: number, pressed: boolean, { driven, fastest, road }: Rolling) {
-    if (
-      changedUpAt !== null &&
-      (!pressed || Math.abs(road - changedUpAt) > ROAD_SPEED_CHANGE * changedUpAt)
-    ) {
-      changedUpAt = null
+    if (spunUpAt !== null && Math.abs(road - spunUpAt) > ROAD_SPEED_CHANGE * spunUpAt) {
+      spunUpAt = null
     }
 
     if (driven * overall(gear) > points[gear - 1]!) {
       let higher = gear + 1
       while (driven * overall(higher) >= points[higher - 1]!) higher++
-      changedUpAt = road
+      // At the road speed alone it would want this gear again at once.
+      const lands = (road / setup.wheelRadius) * overall(gear)
+      spunUpAt = lands <= CHANGE_DOWN_MARGIN * points[gear - 1]! ? road : null
       return higher
     }
     if (pressed) {
-      if (changedUpAt !== null) return gear
+      if (spunUpAt !== null) return gear
       for (let lower = 1; lower < gear; lower++) {
         const lands = fastest * overall(lower)
         if (grips[lower - 1] && lands <= CHANGE_DOWN_MARGIN * points[lower - 1]!) return lower
