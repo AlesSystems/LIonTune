@@ -39,7 +39,7 @@ export function GaragePanel({ garage }: { garage: Garage }) {
         {restoring ? (
           <>
             <h2 className="font-semibold">Garage</h2>
-            <p>Reading your setups…</p>
+            <p>Reading your Setups…</p>
           </>
         ) : (
           <SetupsSection garage={garage} />
@@ -177,6 +177,7 @@ function NumberRow({ control, garage }: { control: NumberControl; garage: Garage
           <NumberField
             label={unit ? `${nameOf(control)} in ${unit}` : nameOf(control)}
             text={text}
+            decimals={decimals}
             disabled={disabled}
             onEnter={(typed) => garage.set(id, typed)}
           />

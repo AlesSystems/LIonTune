@@ -3,11 +3,12 @@
  * load from, and the questions about them. The questions are shown here rather
  * than over the drive, which carries on.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Garage, GarageState, SetupName } from '../garage/garage'
 import { fileName } from '../garage/setupFile'
 import { readyMadeSetups } from '../simulation/driveSession'
 import { PanelButton } from './PanelButton'
+import { useLeaveOnPressElsewhere } from './useLeaveOnPressElsewhere'
 
 export function SetupsSection({ garage }: { garage: Garage }) {
   const state = useSyncExternalStore(garage.subscribe, garage.state)
@@ -20,15 +21,15 @@ export function SetupsSection({ garage }: { garage: Garage }) {
       {/* Beside the panel's title, so that the name below has the whole width. */}
       <div className="flex justify-end gap-1">
         <h2 className="mr-auto font-semibold">Garage</h2>
-        <Choice onClick={garage.save} disabled={!canSave}>
+        <SmallButton onClick={garage.save} disabled={!canSave}>
           Save
-        </Choice>
+        </SmallButton>
         {loaded?.kind === 'saved' && (
-          <Choice onClick={garage.saveAs} disabled={!canSave}>
+          <SmallButton onClick={garage.saveAs} disabled={!canSave}>
             Save as…
-          </Choice>
+          </SmallButton>
         )}
-        <Choice
+        <SmallButton
           aria-expanded={listOpen && !question}
           onClick={() => {
             if (question) garage.cancel()
@@ -37,14 +38,14 @@ export function SetupsSection({ garage }: { garage: Garage }) {
           }}
         >
           Load {listOpen && !question ? '▴' : '▾'}
-        </Choice>
+        </SmallButton>
       </div>
       <p
         data-testid="setup-name"
         title={loaded?.name}
         className={`mt-0.5 truncate text-sm font-semibold ${loaded ? '' : 'text-slate-300 italic'}`}
       >
-        <bdi>{loaded?.name ?? 'Unnamed setup'}</bdi>
+        <bdi>{loaded?.name ?? 'Unnamed Setup'}</bdi>
       </p>
       {/* Always there, so that nothing moves when the mark comes. */}
       <p data-testid="setup-status" className="leading-4 text-slate-400">
@@ -68,9 +69,9 @@ export function SetupsSection({ garage }: { garage: Garage }) {
               <p key={notice}>{notice}</p>
             ))}
           </div>
-          <Choice aria-label="Dismiss" onClick={garage.dismissNotices}>
+          <SmallButton aria-label="Dismiss" onClick={garage.dismissNotices}>
             ✕
-          </Choice>
+          </SmallButton>
         </div>
       )}
 
@@ -88,7 +89,7 @@ export function SetupsSection({ garage }: { garage: Garage }) {
   )
 }
 
-function Choice(props: Parameters<typeof PanelButton>[0]) {
+function SmallButton(props: Parameters<typeof PanelButton>[0]) {
   return (
     <PanelButton
       {...props}
@@ -170,7 +171,7 @@ function Backup({ garage, state }: { garage: Garage; state: GarageState }) {
   return (
     <div className="mt-1 shrink-0">
       <div className="flex gap-1">
-        <Choice
+        <SmallButton
           disabled={saved.length === 0}
           onClick={async () => {
             const text = await garage.exportSetups()
@@ -178,10 +179,10 @@ function Backup({ garage, state }: { garage: Garage; state: GarageState }) {
           }}
         >
           Export to file
-        </Choice>
-        <Choice disabled={!canSave} onClick={() => picker.current?.click()}>
+        </SmallButton>
+        <SmallButton disabled={!canSave} onClick={() => picker.current?.click()}>
           Import from file…
-        </Choice>
+        </SmallButton>
       </div>
       {reasons.length > 0 && <p className="mt-0.5 text-slate-400">{reasons.join(' ')}</p>}
       <input
@@ -210,14 +211,14 @@ function Asked({ garage, state, done }: { garage: Garage; state: GarageState; do
     </strong>
   )
   const cancel = (
-    <Choice
+    <SmallButton
       onClick={() => {
         done()
         garage.cancel()
       }}
     >
       Cancel
-    </Choice>
+    </SmallButton>
   )
 
   return (
@@ -250,15 +251,15 @@ function Asked({ garage, state, done }: { garage: Garage; state: GarageState; do
           <div className="mt-1 flex gap-1">
             {question.kind === 'load' ? (
               <>
-                <Choice onClick={garage.saveAndLoad} disabled={!canSave}>
+                <SmallButton onClick={garage.saveAndLoad} disabled={!canSave}>
                   Save
-                </Choice>
-                <Choice onClick={garage.loadWithoutSaving}>Don’t save</Choice>
+                </SmallButton>
+                <SmallButton onClick={garage.loadWithoutSaving}>Don’t save</SmallButton>
               </>
             ) : (
-              <Choice onClick={garage.confirm}>
+              <SmallButton onClick={garage.confirm}>
                 {question.kind === 'delete' ? 'Delete' : 'Overwrite'}
-              </Choice>
+              </SmallButton>
             )}
             {cancel}
           </div>
@@ -277,15 +278,7 @@ function NameField(props: { garage: Garage; problem: string | undefined; cancel:
   const [name, setName] = useState('')
   const field = useRef<HTMLInputElement>(null)
 
-  // The sliders, buttons and the drive keep the focus from moving, so the browser
-  // would not let go of the field by itself.
-  useEffect(() => {
-    const leave = (event: Event) => {
-      if (event.target !== field.current) field.current?.blur()
-    }
-    window.addEventListener('pointerdown', leave, true)
-    return () => window.removeEventListener('pointerdown', leave, true)
-  }, [])
+  useLeaveOnPressElsewhere(field)
 
   return (
     <>
@@ -313,7 +306,7 @@ function NameField(props: { garage: Garage; problem: string | undefined; cancel:
         </p>
       )}
       <div className="mt-1 flex gap-1">
-        <Choice onClick={() => void garage.submitName(name)}>Save</Choice>
+        <SmallButton onClick={() => void garage.submitName(name)}>Save</SmallButton>
         {cancel}
       </div>
     </>

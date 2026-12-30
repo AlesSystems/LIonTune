@@ -2,42 +2,34 @@
  * A value that can be typed. Enter or leaving the field applies it, and Escape
  * cancels it. While it has the focus the driving keys rest (see keyboard.ts).
  */
-import { useEffect, useRef, useState, type FocusEvent } from 'react'
+import { useRef, useState, type FocusEvent } from 'react'
+import { typedNumber } from './typedNumber'
+import { useLeaveOnPressElsewhere } from './useLeaveOnPressElsewhere'
 
 export interface NumberFieldProps {
   label: string
   /** The value as shown, already rounded. */
   text: string
+  /** How many decimals the value is shown with. */
+  decimals: number
   disabled: boolean
   onEnter: (value: number) => void
 }
 
-export function NumberField({ label, text, disabled, onEnter }: NumberFieldProps) {
+export function NumberField({ label, text, decimals, disabled, onEnter }: NumberFieldProps) {
   /** What is being typed, or null when the field shows the value. */
   const [draft, setDraft] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
   const cancelled = useRef(false)
   const typing = draft !== null
 
-  // A press elsewhere leaves the field. The sliders, buttons and the drive keep the
-  // focus from moving, so the browser would not do it by itself.
-  useEffect(() => {
-    if (!typing) return
-    const leave = (event: Event) => {
-      if (event.target !== field.current) field.current?.blur()
-    }
-    window.addEventListener('pointerdown', leave, true)
-    return () => window.removeEventListener('pointerdown', leave, true)
-  }, [typing])
+  useLeaveOnPressElsewhere(field, typing)
 
   function left(event: FocusEvent<HTMLInputElement>) {
     // Another window taking over doesn't leave the field: typing carries on after.
     if (document.activeElement === event.currentTarget) return
-    // A decimal comma works too.
-    const typed = draft?.trim().replace(',', '.')
-    if (!cancelled.current && typed && draft !== text && Number.isFinite(Number(typed))) {
-      onEnter(Number(typed))
-    }
+    const typed = draft === null ? undefined : typedNumber(draft, decimals)
+    if (!cancelled.current && typed !== undefined && draft !== text) onEnter(typed)
     cancelled.current = false
     setDraft(null)
   }

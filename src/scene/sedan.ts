@@ -11,7 +11,8 @@ const STEERING_RATIO = 8
 
 /**
  * The model is drawn around the point midway between the axles as the Stock setup
- * has it: this far ahead of the centre of gravity, in m.
+ * has it: this far ahead of the centre of gravity, in m. The arithmetic mirrors
+ * the simulation's for where the wheels are, so that the stock offset is exactly 0.
  */
 const STOCK_MIDDLE =
   (stockSetup.wheelbase * (1 - stockSetup.frontWeightShare) +

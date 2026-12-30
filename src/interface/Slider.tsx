@@ -28,8 +28,8 @@ export function Slider(props: SliderProps) {
   /** The step nearest to where the pointer is along the track. */
   function follow(event: PointerEvent<HTMLDivElement>) {
     const track = event.currentTarget.getBoundingClientRect()
-    const along = Math.min(1, Math.max(0, (event.clientX - track.left) / track.width))
-    onChange(min + Math.round((along * (max - min)) / step) * step)
+    const pointed = Math.min(1, Math.max(0, (event.clientX - track.left) / track.width))
+    onChange(min + Math.round((pointed * (max - min)) / step) * step)
   }
 
   return (
