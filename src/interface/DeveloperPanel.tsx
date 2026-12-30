@@ -1,6 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react'
-import type { Garage } from '../garage/garage'
-import { readyMadeSetups } from '../simulation/driveSession'
+import { useCallback } from 'react'
 import {
   CHECK_DURATION_MS,
   FRAME_LIMIT_MS,
@@ -24,11 +22,10 @@ function fixed(value: number, digits: number) {
 }
 
 /**
- * Frame rate, the Ready-made setups, boost and engine torque, each wheel's load
- * and slip, and the one-minute frame check.
+ * Frame rate, boost and engine torque, each wheel's load and slip, and the
+ * one-minute frame check.
  */
-export function DeveloperPanel({ readout, garage }: { readout: Readout; garage: Garage }) {
-  const { picked } = useSyncExternalStore(garage.subscribe, garage.state)
+export function DeveloperPanel({ readout }: { readout: Readout }) {
   const { rate, boost, torque, wheels, status, canvas } = useSampled(
     useCallback(() => {
       const snapshot = readout.snapshot()
@@ -51,29 +48,6 @@ export function DeveloperPanel({ readout, garage }: { readout: Readout; garage: 
       <div className="flex justify-between font-semibold">
         <h2>Developer panel</h2>
         <span data-testid="rate">{rate === undefined ? '–' : rate.toFixed(0)} FPS</span>
-      </div>
-
-      <div role="group" aria-labelledby="setups-heading" className="mt-1.5">
-        <h3 id="setups-heading" className="font-semibold">
-          Ready-made setups
-        </h3>
-        <div className="mt-1 grid grid-cols-2 gap-1">
-          {readyMadeSetups.map((choice) => {
-            const active = choice === picked
-            return (
-              <PanelButton
-                key={choice.name}
-                aria-pressed={active}
-                onClick={() => garage.pick(choice)}
-                // A border and a filled dot, so that the mark shows without its colour.
-                // The long name takes a row of its own.
-                className={`border-2 px-2 text-left last:col-span-2 ${active ? 'border-white bg-white/25 font-semibold' : 'border-transparent bg-white/10'}`}
-              >
-                <span aria-hidden="true">{active ? '●' : '○'}</span> {choice.name}
-              </PanelButton>
-            )
-          })}
-        </div>
       </div>
 
       <dl data-testid="engine" className="mt-1.5 rounded bg-white/10 px-2 py-1">
