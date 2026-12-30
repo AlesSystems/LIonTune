@@ -8,7 +8,7 @@ Phase 1 in progress. The app is scaffolded and shows an empty daylight scene; th
 
 ## Commands
 
-Needs Node 22.12 or later.
+Needs Node 22 (22.12 or later), 24, or 26 and later.
 
 - `npm install`: install dependencies
 - `npm run dev`: start the dev server
