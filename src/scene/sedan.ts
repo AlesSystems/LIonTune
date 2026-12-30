@@ -33,9 +33,7 @@ export function createSedan(wheelRadius: number, reflections: Texture) {
       const before = previous.wheels[i]!
       const after = current.wheels[i]!
       hub.position.copy(before.centre).lerp(position.copy(after.centre), blend)
-      // Radians, positive to the Sedan's left. The snapshot has no steering yet.
-      const steerAngle = 0
-      steer.rotation.y = steerAngle
+      steer.rotation.y = lerp(before.steerAngle, after.steerAngle, blend)
       spin.rotation.x = lerp(before.spinAngle, after.spinAngle, blend)
     })
   }
