@@ -8,6 +8,11 @@ const LOW_SPEED = fromRpm(1400)
 /** With the pedal down, only if the engine lands this far under the lower gear's Shift point. */
 const CHANGE_DOWN_MARGIN = 0.9
 /**
+ * A change up came from wheelspin if the road speed alone would turn the engine
+ * at less than this share of the Shift point. Normal tyre slip takes 2 to 3 %.
+ */
+const SPUN_UP = 0.95
+/**
  * After a change up caused by wheelspin, the pedal doesn't bring a lower gear back
  * until the road speed has changed by this share. Otherwise a spinning inside
  * wheel, which makes it change up and then stops spinning, would send it back and
@@ -62,9 +67,8 @@ export function createAutomatic(setup: Setup) {
     if (driven * overall(gear) > points[gear - 1]!) {
       let higher = gear + 1
       while (driven * overall(higher) >= points[higher - 1]!) higher++
-      // At the road speed alone it would want this gear again at once.
-      const lands = (road / setup.wheelRadius) * overall(gear)
-      spunUpAt = lands <= CHANGE_DOWN_MARGIN * points[gear - 1]! ? road : null
+      const withoutSpin = (road / setup.wheelRadius) * overall(gear)
+      spunUpAt = withoutSpin < SPUN_UP * points[gear - 1]! ? road : null
       return higher
     }
     if (pressed) {

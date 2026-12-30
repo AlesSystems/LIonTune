@@ -201,12 +201,17 @@ test('at full lock and full throttle a spinning inside wheel does not make it hu
   expect(away.at(-1)!.forwardSpeed).toBeGreaterThan(circling.at(-1)!.forwardSpeed + 5)
 })
 
-/** Steers around a circle with taps left and right, and returns every snapshot. */
+/**
+ * Steers around a circle with taps left and right, and returns every snapshot.
+ * It steers left below the first share of the turning that the circle takes, and
+ * right above the second.
+ */
 function circle(
   session: DriveSession,
   radius: number,
   seconds: number,
   pedal: (snapshot: Snapshot) => boolean,
+  [least, most]: readonly [number, number] = [1, 1.15],
 ) {
   let snapshot = now(session)
   let yawRate = 0
@@ -218,8 +223,8 @@ function circle(
     const next = step(session, {
       ...none,
       accelerate: pedal(snapshot),
-      steerLeft: yawRate < wanted,
-      steerRight: yawRate > wanted * 1.15,
+      steerLeft: yawRate < wanted * least,
+      steerRight: yawRate > wanted * most,
     })
     const [a, b] = [snapshot.orientation, next.orientation]
     // Twice the turn of the quaternion about the vertical, smoothed.
@@ -235,21 +240,28 @@ test.each([25, 33])('at full throttle on a circle of %i m it does not hunt', asy
   expect(changes(run).map(({ after }) => after.gear)).toEqual([2, 3])
 })
 
+// On the last the inside wheel makes it change up just short of the road speed
+// at which 1st would do so without wheelspin.
 test.each([
-  [15, 9.2],
-  [20, 10.8],
-  [25, 12.2],
-])('tapping accelerate on a circle of %i m to keep %f m/s does not hunt', async (radius, speed) => {
-  // Pressed until 1 m/s faster, then released until back at the speed.
-  let pressed = true
-  const run = circle(await createDriveSession(setup, field), radius, 30, (s) => {
-    const now = Math.hypot(s.groundVelocity.x, s.groundVelocity.z)
-    if (now > speed + 1) pressed = false
-    else if (now < speed) pressed = true
-    return pressed
-  })
-  expect(changes(run.slice(Math.round(14 / STEP)))).toEqual([])
-})
+  [15, 9.2, 10.2, [1, 1.15]],
+  [20, 10.8, 11.8, [1, 1.15]],
+  [25, 12.2, 13.2, [1, 1.15]],
+  [29, 12.1, 12.6, [0.9, 1.1]],
+] as const)(
+  'tapping accelerate on a circle of %i m to keep %f to %f m/s does not hunt',
+  async (radius, slowest, fastest, steering) => {
+    let pressed = true
+    const pedal = ({ groundVelocity: { x, z } }: Snapshot) => {
+      const speed = Math.hypot(x, z)
+      if (speed > fastest) pressed = false
+      else if (speed < slowest) pressed = true
+      return pressed
+    }
+    const session = await createDriveSession(setup, field)
+    const run = circle(session, radius, 30, pedal, steering)
+    expect(changes(run.slice(Math.round(14 / STEP)))).toEqual([])
+  },
+)
 
 test.each([0.003, 0.004])(
   'an engine of %f m³ that spins the wheels in 1st changes up without going back',
