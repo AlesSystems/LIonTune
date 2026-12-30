@@ -1,0 +1,10 @@
+{
+  // The simulation is checked again without the DOM library or ambient types,
+  // so browser features in it fail the type check.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src/simulation"]
+}
