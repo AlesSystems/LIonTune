@@ -32,6 +32,22 @@ _Avoid_: Driving assist, stability control, traction control
 The Sedan's untuned starting values, deliberately slow at 127 hp, without a turbo, so that tuning has room to show.
 _Avoid_: Default config, base car
 
+**Setup**:
+All of the Sedan's tuned values together. The player always drives exactly one, and changing a value changes that Setup.
+_Avoid_: Tune (as a noun), configuration, build
+
+**Garage**:
+The panel beside the drive where the player changes the Setup. The drive carries on while it is open.
+_Avoid_: Workshop, settings, tuning menu
+
+**Live adjustment**:
+A change to a single value in the Garage, which takes effect on the Sedan where it is, even at speed. It never causes a Reset.
+_Avoid_: Hot reload, tweak
+
+**Saved setup**:
+A Setup the player has named and kept in their browser. Loading one Resets the Sedan.
+_Avoid_: Save slot, profile, preset
+
 **Ready-made setup**:
 One of the five fixed setups picked in the Developer panel to compare drives before the garage exists. Picking one Resets the Sedan.
 _Avoid_: Preset, tune, configuration
