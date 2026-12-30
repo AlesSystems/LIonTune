@@ -1,10 +1,52 @@
+export interface TorquePoint {
+  /** rad/s */
+  speed: number
+  /** N·m for each m³ of displacement. */
+  torque: number
+}
+
+/** rad/s */
+export const fromRpm = (rpm: number) => (rpm * Math.PI) / 30
+
 /** The Sedan's values, in SI units. Every one of them changes how it drives. */
 export interface Setup {
   /** kg */
   mass: number
-  /** W */
-  enginePower: number
-  /** Share of engine power lost before the wheels, 0 to 1. */
+  /** m³ */
+  displacement: number
+  /**
+   * The engine's torque at full throttle for each m³ of displacement, in N·m,
+   * by engine speed in rad/s. It is linear between the points and level beyond
+   * the first and last.
+   */
+  torqueCurve: readonly TorquePoint[]
+  /** Where the engine cuts, in rad/s. */
+  engineSpeedLimit: number
+  /** The engine never turns slower than this, in rad/s. */
+  idleSpeed: number
+  /** The engine speed the slipping clutch holds at full throttle when pulling away, in rad/s. */
+  launchSpeed: number
+  /** kg·m² */
+  engineInertia: number
+  /**
+   * Torque that resists the engine with the pedal released, at the engine speed
+   * limit, in N·m for each m³ of displacement. It falls to zero at idle.
+   */
+  engineBraking: number
+  /** How quickly the engine follows the pedal: a first-order time constant in s. */
+  throttleResponse: number
+  /** From 1st up. */
+  gearRatios: readonly number[]
+  reverseRatio: number
+  finalDrive: number
+  /** How long a change of gear takes, with no drive, in s. */
+  shiftTime: number
+  /**
+   * Share of the engine's torque allowed in 1st, above 0 and up to 1. 2nd gets halfway
+   * between it and all of it, and the other gears all of it.
+   */
+  powerDelivery: number
+  /** Share of engine torque lost before the wheels, 0 to 1. */
   drivetrainLoss: number
   /** Peak grip coefficient of the tyres. */
   peakGrip: number
@@ -19,8 +61,6 @@ export interface Setup {
   peakSlipAngle: number
   /** Pacejka-like shape factor, between 1 and 2. Higher loses more grip when sliding. */
   tyreShape: number
-  /** Largest force of the Placeholder drive, in N. */
-  driveForceCap: number
   /** m/s */
   reverseTopSpeed: number
   /** Share of the weight on the front wheels at rest, 0 to 1. */
@@ -68,14 +108,39 @@ export interface Setup {
 /** The Sedan's untuned starting values. */
 export const stockSetup: Readonly<Setup> = Object.freeze({
   mass: 1500,
-  enginePower: 94_700,
+  displacement: 0.002,
+  // 120, 150, 165, 172, 166, 150.7 and 135 N·m at 2 L: 94.7 kW at 6,000 RPM.
+  torqueCurve: Object.freeze(
+    (
+      [
+        [1000, 60_000],
+        [2000, 75_000],
+        [3000, 82_500],
+        [4000, 86_000],
+        [5000, 83_000],
+        [6000, 75_350],
+        [6500, 67_500],
+      ] as const
+    ).map(([rpm, torque]) => Object.freeze({ speed: fromRpm(rpm), torque })),
+  ),
+  engineSpeedLimit: fromRpm(6500),
+  idleSpeed: fromRpm(900),
+  launchSpeed: fromRpm(2500),
+  engineInertia: 0.12,
+  // 56 N·m at 2 L.
+  engineBraking: 28_000,
+  throttleResponse: 0.1,
+  gearRatios: Object.freeze([3.6, 2.1, 1.4, 1.03, 0.82]),
+  reverseRatio: 3.4,
+  finalDrive: 4.1,
+  shiftTime: 0.3,
+  powerDelivery: 1,
   drivetrainLoss: 0.15,
   peakGrip: 1,
   frontCorneringGrip: 0.93,
   peakSlipRatio: 0.1,
   peakSlipAngle: (8 * Math.PI) / 180,
   tyreShape: 1.4,
-  driveForceCap: 6000,
   reverseTopSpeed: 8,
   frontWeightShare: 0.52,
   wheelbase: 2.8,
@@ -97,8 +162,10 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   wheelInertia: 1.2,
   // Full pedal asks for just under Peak grip, with weight transferred forwards.
   brakeTorque: 4340,
-  brakeFrontShare: 0.71,
-  // Enough to lock both rear wheels even against full drive, which adds up to
-  // 930 N·m on each.
+  // In a low gear the engine's inertia holds the rear wheels up under braking, so
+  // less weight moves forwards. The share leaves the front tyres room for that.
+  brakeFrontShare: 0.7,
+  // Enough to lock both rear wheels. The clutch is open while it is held, so the
+  // engine does not drive against it.
   handbrakeTorque: 6000,
 })

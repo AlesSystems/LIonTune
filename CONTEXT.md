@@ -20,10 +20,6 @@ _Avoid_: Drag strip (a separate, later location), runway
 The 300 × 300 m open part of the Testing ground beside the Straight, used for cornering.
 _Avoid_: Skidpad (a separate, later location), car park
 
-**Placeholder drive**:
-The Phase 1 stand-in for the engine and gearbox: a rear-wheel force that is capped at low speed and limited by a fixed power at high speed. It has no gears or RPM.
-_Avoid_: Engine, motor
-
 **Input ramping**:
 The gradual rise and fall of steering and pedals after an all-or-nothing key press. It shapes only what the driver asks for and never corrects the car.
 _Avoid_: Driving assist, stability control, traction control

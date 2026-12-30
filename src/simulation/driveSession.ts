@@ -6,6 +6,7 @@ import { createVehicle, type Controls, type VehicleState } from './vehicle'
 
 export { distanceMarkers, STEP, stockSetup, testingGround }
 export type { Setup, TestingGround }
+export type { TorquePoint } from './setup'
 export type { Area } from './testingGround'
 export type { Quaternion, Vector3 } from './vector'
 export type { WheelState } from './vehicle'
@@ -59,11 +60,16 @@ export async function createDriveSession(
 ) {
   // Loads Rapier, which the vehicle needs before it can be built.
   ;(await createPhysicsWorld()).free()
-  const values = { ...setup }
+  // Deep, so that a caller changing the arrays can't change a drive.
+  const values: Setup = {
+    ...setup,
+    torqueCurve: setup.torqueCurve.map((point) => ({ ...point })),
+    gearRatios: [...setup.gearRatios],
+  }
 
   const released = (): Controls => ({
-    forward: 0,
-    reverse: 0,
+    throttle: 0,
+    reverse: false,
     brake: 0,
     handbrake: 0,
     steer: 0,
@@ -114,7 +120,6 @@ export async function createDriveSession(
 
     let driving = held.accelerate
     let braking = held.brake
-    let reversing = false
     // Reverse still engaged means the Sedan has not finished backing up.
     if (held.accelerate && !held.brake && drive.reverseEngaged) {
       driving = false
@@ -122,13 +127,11 @@ export async function createDriveSession(
     } else if (held.brake && !held.accelerate && drive.reverseEngaged) {
       driving = true
       braking = false
-      reversing = true
     }
     // With both keys held the brake wins.
-    const power = Number(driving && !braking)
     return {
-      forward: reversing ? 0 : power,
-      reverse: reversing ? power : 0,
+      throttle: Number(driving && !braking),
+      reverse: drive.reverseEngaged,
       brake: Number(braking),
       handbrake: Number(held.handbrake),
       steer: Number(held.steerLeft) - Number(held.steerRight),
@@ -148,8 +151,8 @@ export async function createDriveSession(
     const target = demand(held)
     const last = drive.controls
     drive.controls = {
-      forward: ramp(last.forward, target.forward),
-      reverse: ramp(last.reverse, target.reverse),
+      throttle: ramp(last.throttle, target.throttle),
+      reverse: target.reverse,
       brake: ramp(last.brake, target.brake),
       handbrake: ramp(last.handbrake, target.handbrake),
       steer: ramp(last.steer, target.steer, STEER_TRAVEL_TIME),

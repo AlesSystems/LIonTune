@@ -1,16 +1,12 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { emptyWorld, GRAVITY, STEP } from './physicsWorld'
+import { createPowertrain, type PowertrainControls, type PowertrainState } from './powertrain'
 import type { Setup } from './setup'
 import { solveTyreForce } from './tyre'
 import { add, cross, dot, length, rotate, scale, vector, type Quaternion, type Vector3 } from './vector'
 
 /** What the driver asks for. */
-export interface Controls {
-  /** 0 to 1, as are reverse, brake and handbrake. */
-  forward: number
-  reverse: number
-  brake: number
-  handbrake: number
+export interface Controls extends PowertrainControls {
   /** -1 (full right lock) to 1 (full left lock). */
   steer: number
 }
@@ -40,7 +36,7 @@ export interface WheelState {
   slipAngle: number
 }
 
-export interface VehicleState {
+export interface VehicleState extends PowertrainState {
   /** Centre of gravity, in the world. */
   position: Vector3
   orientation: Quaternion
@@ -59,8 +55,6 @@ const AIR_DENSITY = 1.225
 const STATIC_LENGTH = 0.3
 /** Below this speed, in m/s, slip is measured against it instead of the ground speed. */
 const SLIP_REFERENCE_SPEED = 1
-/** Reverse drive fades out over this much speed, in m/s, below the reverse top speed. */
-const REVERSE_FADE = 1
 
 interface Wheel {
   front: boolean
@@ -136,6 +130,8 @@ export function createVehicle(setup: Setup) {
     }
   })
 
+  const powertrain = createPowertrain(setup)
+
   const forwardSpeed = () => dot(body.linvel(), rotate(body.rotation(), vector(0, 0, 1)))
 
   /** m/s over the ground, in whichever direction the Sedan is going. */
@@ -206,91 +202,105 @@ export function createVehicle(setup: Setup) {
   }
 
   /**
-   * Drive torque on one rear wheel, in N·m. Reverse fades by how fast that
-   * wheel's surface already runs backwards, so neither wheel spins far past the
-   * reverse top speed.
+   * What one wheel would do over a step with a drive torque on it, in N·m: its
+   * new spin speed and the force the ground gives its tyre, forwards and to the
+   * left. It changes nothing, so the powertrain can try torques out. The brake
+   * opposes spin and can hold the wheel still, but never turns it backwards.
    */
-  function driveTorque(controls: Controls, wheel: Wheel) {
-    const rearSpin = (wheels[2]!.spinSpeed + wheels[3]!.spinSpeed) / 2
-    const wheelPower = setup.enginePower * (1 - setup.drivetrainLoss)
-    const surfaceSpeed = Math.abs(rearSpin * setup.wheelRadius)
-    const available = Math.min(setup.driveForceCap, wheelPower / surfaceSpeed)
-    const reverseRoom = (setup.reverseTopSpeed + wheel.spinSpeed * setup.wheelRadius) / REVERSE_FADE
-    const reverse = controls.reverse * Math.min(1, Math.max(0, reverseRoom))
-    return (available * (controls.forward - reverse) * setup.wheelRadius) / 2
-  }
-
-  /**
-   * Turns one wheel over a step and returns the force the ground gives its tyre,
-   * forwards and to the left. The brake opposes spin and can hold the wheel
-   * still, but never turns it backwards.
-   */
-  function spinWheel(wheel: Wheel, drive: number, brake: number) {
+  function wheelResponse(wheel: Wheel, brake: number) {
     const inertia = setup.wheelInertia
     const radius = setup.wheelRadius
-    const stopping = drive + (inertia * wheel.spinSpeed) / STEP
     const { contact } = wheel
+    let turn: (drive: number) => { spinSpeed: number; longitudinal: number; lateral: number }
+
     if (!contact) {
-      wheel.spinSpeed =
-        (Math.sign(stopping) * Math.max(0, Math.abs(stopping) - brake) * STEP) / inertia
-      wheel.lateralForce = 0
-      return { longitudinal: 0, lateral: 0 }
+      turn = (drive) => {
+        const stopping = drive + (inertia * wheel.spinSpeed) / STEP
+        return {
+          spinSpeed:
+            (Math.sign(stopping) * Math.max(0, Math.abs(stopping) - brake) * STEP) / inertia,
+          longitudinal: 0,
+          lateral: 0,
+        }
+      }
+    } else {
+      const { forward, left } = heading(wheel, contact.normal)
+      const velocity = body.velocityAtPoint(contact.point)
+      const speed = dot(velocity, forward)
+      const carGiveway = giveway(contact.point, forward)
+      const sideGiveway = giveway(contact.point, left)
+      // The last step's sideways force is added back, so that in a steady corner
+      // the force matches the slip the tyre really has, not the slip a step on.
+      const sideways = {
+        slipSpeed: -dot(velocity, left) + sideGiveway * wheel.lateralForce,
+        giveway: sideGiveway,
+        grip: wheel.front ? setup.frontCorneringGrip : 1,
+      }
+      const tyre = (slipSpeed: number, rollingGiveway: number) =>
+        solveTyreForce(
+          { slipSpeed, giveway: rollingGiveway },
+          sideways,
+          Math.max(Math.abs(speed), SLIP_REFERENCE_SPEED),
+          setup.peakGrip * wheel.load,
+          setup.peakSlipRatio,
+          setup.peakSlipAngle,
+          setup.tyreShape,
+        )
+      const locked = brake > 0 ? tyre(-speed, carGiveway) : null
+
+      turn = (drive) => {
+        const stopping = drive + (inertia * wheel.spinSpeed) / STEP
+        let torque = drive
+        // First see whether the brake can hold the wheel still.
+        if (locked) {
+          const holding = stopping - locked.longitudinal * radius
+          if (Math.abs(holding) <= brake) return { spinSpeed: 0, ...locked }
+          torque -= Math.sign(holding) * brake
+        }
+        const force = tyre(
+          (wheel.spinSpeed + (STEP * torque) / inertia) * radius - speed,
+          carGiveway + (STEP * radius ** 2) / inertia,
+        )
+        return {
+          spinSpeed:
+            wheel.spinSpeed + (STEP * (torque - force.longitudinal * radius)) / inertia,
+          ...force,
+        }
+      }
     }
 
-    const { forward, left } = heading(wheel, contact.normal)
-    const velocity = body.velocityAtPoint(contact.point)
-    const speed = dot(velocity, forward)
-    const carGiveway = giveway(contact.point, forward)
-    const sideGiveway = giveway(contact.point, left)
-    // The last step's sideways force is added back, so that in a steady corner
-    // the force matches the slip the tyre really has, not the slip a step on.
-    const sideways = {
-      slipSpeed: -dot(velocity, left) + sideGiveway * wheel.lateralForce,
-      giveway: sideGiveway,
-      grip: wheel.front ? setup.frontCorneringGrip : 1,
+    // The torque the powertrain settles on is usually the last one it tried.
+    let lastDrive = NaN
+    let last: ReturnType<typeof turn>
+    return (drive: number) => {
+      if (drive !== lastDrive) last = turn((lastDrive = drive))
+      return last
     }
-    const tyre = (slipSpeed: number, rollingGiveway: number) =>
-      solveTyreForce(
-        { slipSpeed, giveway: rollingGiveway },
-        sideways,
-        Math.max(Math.abs(speed), SLIP_REFERENCE_SPEED),
-        setup.peakGrip * wheel.load,
-        setup.peakSlipRatio,
-        setup.peakSlipAngle,
-        setup.tyreShape,
-      )
-
-    // First see whether the brake can hold the wheel still.
-    const locked = tyre(-speed, carGiveway)
-    const holding = stopping - locked.longitudinal * radius
-    if (Math.abs(holding) <= brake) {
-      wheel.spinSpeed = 0
-      wheel.lateralForce = locked.lateral
-      return locked
-    }
-    const torque = drive - Math.sign(holding) * brake
-    const force = tyre(
-      (wheel.spinSpeed + (STEP * torque) / inertia) * radius - speed,
-      carGiveway + (STEP * radius ** 2) / inertia,
-    )
-    wheel.spinSpeed += (STEP * (torque - force.longitudinal * radius)) / inertia
-    wheel.lateralForce = force.lateral
-    return force
   }
 
   function step(controls: Controls) {
     body.resetForces(true)
     body.resetTorques(true)
 
-    // Both torques come from the spin speeds at the start of the step.
-    const drive = wheels.map((wheel) => (wheel.front ? 0 : driveTorque(controls, wheel)))
-    for (const [i, wheel] of wheels.entries()) {
+    const responses = wheels.map((wheel) => {
       const share = wheel.front ? setup.brakeFrontShare : 1 - setup.brakeFrontShare
       const handbrake = wheel.front ? 0 : controls.handbrake * setup.handbrakeTorque
       const brake = (controls.brake * setup.brakeTorque * share + handbrake) / 2
       const side = Math.sign(wheel.mount.x)
       wheel.steerAngle = wheel.front ? steerAngle(controls.steer, side) : 0
-      const tyreForce = spinWheel(wheel, drive[i]!, brake)
+      return wheelResponse(wheel, brake)
+    })
+    const rearDrive = powertrain.step(
+      controls,
+      wheels.map((wheel) => wheel.spinSpeed),
+      groundSpeed(),
+      (torque) => (responses[2]!(torque).spinSpeed + responses[3]!(torque).spinSpeed) / 2,
+    )
+
+    for (const [i, wheel] of wheels.entries()) {
+      const tyreForce = responses[i]!(wheel.front ? 0 : rearDrive)
+      wheel.spinSpeed = tyreForce.spinSpeed
+      wheel.lateralForce = tyreForce.lateral
       wheel.spinAngle += wheel.spinSpeed * STEP
 
       const { contact } = wheel
@@ -326,6 +336,7 @@ export function createVehicle(setup: Setup) {
     const position = body.translation()
     const orientation = body.rotation()
     return {
+      ...powertrain.read(),
       position: vector(position.x, position.y, position.z),
       orientation: { x: orientation.x, y: orientation.y, z: orientation.z, w: orientation.w },
       forwardSpeed: forwardSpeed(),
