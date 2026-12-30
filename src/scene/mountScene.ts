@@ -1,49 +1,21 @@
 import {
-  CanvasTexture,
   Color,
   DirectionalLight,
   HemisphereLight,
-  Mesh,
-  MeshStandardMaterial,
   PerspectiveCamera,
-  PlaneGeometry,
-  RepeatWrapping,
   Scene,
-  SRGBColorSpace,
   WebGLRenderer,
 } from 'three'
-import type { DriveSession, HeldControls } from '../simulation/driveSession'
+import { testingGround, type DriveSession, type HeldControls } from '../simulation/driveSession'
 import { createChaseView } from './chaseView'
 import { createGroundShadow } from './groundShadow'
 import { createReflections } from './reflections'
 import { createSedan } from './sedan'
+import { ASPHALT, createTestingGround } from './testingGround'
 import type { View } from './view'
 
 const SKY = 0x8ec5ee
-const ASPHALT = 0x6e7073
-const GRID_LINE = 0xb4b7bb
 const MAX_PIXEL_RATIO = 2
-const GROUND_SIZE = 4000
-const GRID_SPACING = 5
-
-/** Asphalt with a line every GRID_SPACING metres each way, so that motion shows. */
-function gridTexture(anisotropy: number): CanvasTexture {
-  const tile = document.createElement('canvas')
-  tile.width = tile.height = 256
-  const pen = tile.getContext('2d')!
-  const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`
-  pen.fillStyle = css(GRID_LINE)
-  pen.fillRect(0, 0, 256, 256)
-  pen.fillStyle = css(ASPHALT)
-  pen.fillRect(2, 2, 252, 252)
-
-  const texture = new CanvasTexture(tile)
-  texture.colorSpace = SRGBColorSpace
-  texture.wrapS = texture.wrapT = RepeatWrapping
-  texture.repeat.setScalar(GROUND_SIZE / GRID_SPACING)
-  texture.anisotropy = anisotropy
-  return texture
-}
 
 /**
  * Draws the scene into the canvas, which CSS sizes to the window, and drives
@@ -64,15 +36,7 @@ export function mountScene(
   sun.position.set(30, 50, 20)
   scene.add(sun, new HemisphereLight(SKY, ASPHALT, 1.2))
 
-  const ground = new Mesh(
-    new PlaneGeometry(GROUND_SIZE, GROUND_SIZE),
-    new MeshStandardMaterial({
-      map: gridTexture(renderer.capabilities.getMaxAnisotropy()),
-      roughness: 0.95,
-    }),
-  )
-  ground.rotation.x = -Math.PI / 2
-  scene.add(ground)
+  scene.add(createTestingGround(testingGround, renderer.capabilities.getMaxAnisotropy()))
 
   const sedan = createSedan(wheelRadius, createReflections(renderer, SKY))
   const shadow = createGroundShadow()
@@ -102,10 +66,6 @@ export function mountScene(
     sedan.update(frame)
     shadow.update(sedan.car)
     view.update(sedan.car, frame, elapsed)
-    // Moving by whole grid squares looks like endless ground.
-    const { x, z } = sedan.car.position
-    ground.position.x = Math.round(x / GRID_SPACING) * GRID_SPACING
-    ground.position.z = Math.round(z / GRID_SPACING) * GRID_SPACING
     renderer.render(scene, camera)
   })
 }
