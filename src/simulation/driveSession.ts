@@ -1,10 +1,12 @@
 /** The one way into the simulation for the scene and the tests. */
 import { createPhysicsWorld, ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
+import { readyMadeSetups } from './readyMadeSetups'
 import { stockSetup, type Setup } from './setup'
 import { distanceMarkers, hasLeft, testingGround, type TestingGround } from './testingGround'
 import { createVehicle, type Controls, type VehicleState } from './vehicle'
 
-export { distanceMarkers, STEP, stockSetup, testingGround }
+export { distanceMarkers, readyMadeSetups, STEP, stockSetup, testingGround }
+export type { ReadyMadeSetup } from './readyMadeSetups'
 export type { Setup, TestingGround }
 export type { TorquePoint } from './setup'
 export type { Area } from './testingGround'
@@ -59,18 +61,20 @@ const STEER_TRAVEL_TIME = 0.35
 const PRESSES = ['reset', 'shiftUp', 'shiftDown', 'switchMode'] as const
 type Press = (typeof PRESSES)[number]
 
+/** Deep, so that a caller changing the arrays can't change a drive. */
+const copy = (setup: Readonly<Setup>): Setup => ({
+  ...setup,
+  torqueCurve: setup.torqueCurve.map((point) => ({ ...point })),
+  gearRatios: [...setup.gearRatios],
+})
+
 export async function createDriveSession(
   setup: Readonly<Setup> = stockSetup,
   ground: Readonly<TestingGround> = testingGround,
 ) {
   // Loads Rapier, which the vehicle needs before it can be built.
   ;(await createPhysicsWorld()).free()
-  // Deep, so that a caller changing the arrays can't change a drive.
-  const values: Setup = {
-    ...setup,
-    torqueCurve: setup.torqueCurve.map((point) => ({ ...point })),
-    gearRatios: [...setup.gearRatios],
-  }
+  let values = copy(setup)
 
   const released = (): Controls => ({
     manual: false,
@@ -157,7 +161,7 @@ export async function createDriveSession(
   }
 
   function step(held: HeldControls) {
-    if (pending.has('switchMode')) mode = mode === 'automatic' ? 'manual' : 'automatic'
+    if (pending.has('switchMode')) toggleMode()
     const shift = pending.has('shiftUp')
       ? pending.has('shiftDown') ? 0 : 1
       : pending.has('shiftDown') ? -1 : 0
@@ -183,7 +187,18 @@ export async function createDriveSession(
     if (hasLeft(ground, current.position.x, current.position.z)) restart()
   }
 
+  const toggleMode = () => (mode = mode === 'automatic' ? 'manual' : 'automatic')
+
   return {
+    /** Resets the Sedan with other values. The mode stays. */
+    changeSetup(next: Readonly<Setup>) {
+      values = copy(next)
+      // A mode key still waiting for its step counts; the rest was for the old drive.
+      if (pending.has('switchMode')) toggleMode()
+      pending.clear()
+      leftover = 0
+      restart()
+    },
     /** Runs the whole steps that fit in the time passed; the rest carries over. */
     advance(elapsedSeconds: number, held: HeldControls): Frame {
       if (elapsedSeconds > 0 && elapsedSeconds <= LONGEST_GAP) leftover += elapsedSeconds

@@ -1,4 +1,5 @@
-import { useCallback } from 'react'
+import { useCallback, type ComponentProps } from 'react'
+import { readyMadeSetups } from '../simulation/driveSession'
 import {
   CHECK_DURATION_MS,
   FRAME_LIMIT_MS,
@@ -7,10 +8,13 @@ import {
   PASS_PERCENT,
 } from './frameCheck'
 import type { Readout } from './readout'
+import type { SetupPicker } from './setupPicker'
 import { useSampled } from './useSampled'
 
 /** In the snapshot's order, which fills the grid as seen from above. */
 const WHEELS = ['Front left', 'Front right', 'Rear left', 'Rear right']
+
+const PA_PER_BAR = 100_000
 
 /** A signed number that never reads "-0". */
 function fixed(value: number, digits: number) {
@@ -18,13 +22,31 @@ function fixed(value: number, digits: number) {
   return Number(text) === 0 ? (0).toFixed(digits) : text
 }
 
-/** Frame rate, engine torque, each wheel's load and slip, and the one-minute frame check. */
-export function DeveloperPanel({ readout }: { readout: Readout }) {
-  const { rate, torque, wheels, status, canvas } = useSampled(
+/** A button that never takes the focus, so Space stays the handbrake. */
+function PanelButton(props: ComponentProps<'button'>) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      onMouseDown={(event) => event.preventDefault()}
+      {...props}
+      className={`pointer-events-auto cursor-pointer rounded py-1 hover:bg-white/25 ${props.className}`}
+    />
+  )
+}
+
+/**
+ * Frame rate, the Ready-made setups, boost and engine torque, each wheel's load
+ * and slip, and the one-minute frame check.
+ */
+export function DeveloperPanel({ readout, setups }: { readout: Readout; setups: SetupPicker }) {
+  const picked = useSampled(useCallback(() => setups.picked(), [setups]))
+  const { rate, boost, torque, wheels, status, canvas } = useSampled(
     useCallback(() => {
       const snapshot = readout.snapshot()
       return {
         rate: readout.frameRate(),
+        boost: snapshot?.boost,
         torque: snapshot?.engineTorque,
         wheels: snapshot?.wheels,
         ...readout.check(),
@@ -43,7 +65,33 @@ export function DeveloperPanel({ readout }: { readout: Readout }) {
         <span data-testid="rate">{rate === undefined ? '–' : rate.toFixed(0)} FPS</span>
       </div>
 
-      <dl data-testid="torque" className="mt-1.5 rounded bg-white/10 px-2 py-1">
+      <div role="group" aria-labelledby="setups-heading" className="mt-1.5">
+        <h3 id="setups-heading" className="font-semibold">
+          Ready-made setups
+        </h3>
+        <div className="mt-1 grid grid-cols-2 gap-1">
+          {readyMadeSetups.map((choice) => {
+            const active = choice === picked
+            return (
+              <PanelButton
+                key={choice.name}
+                aria-pressed={active}
+                onClick={() => setups.pick(choice)}
+                // A border and a filled dot, so that the mark shows without its colour.
+                className={`border-2 px-2 text-left ${active ? 'border-white bg-white/25 font-semibold' : 'border-transparent bg-white/10'}`}
+              >
+                <span aria-hidden="true">{active ? '●' : '○'}</span> {choice.name}
+              </PanelButton>
+            )
+          })}
+        </div>
+      </div>
+
+      <dl data-testid="engine" className="mt-1.5 rounded bg-white/10 px-2 py-1">
+        <Value
+          label="Boost"
+          value={boost === undefined ? '–' : `${fixed(boost / PA_PER_BAR, 2)} bar`}
+        />
         <Value
           label="Engine torque"
           value={torque === undefined ? '–' : `${fixed(torque, 0)} N·m`}
@@ -67,16 +115,12 @@ export function DeveloperPanel({ readout }: { readout: Readout }) {
         })}
       </div>
 
-      <button
-        type="button"
-        // Never takes the focus, so Space stays the handbrake.
-        tabIndex={-1}
-        onMouseDown={(event) => event.preventDefault()}
+      <PanelButton
         onClick={running ? readout.cancelCheck : readout.startCheck}
-        className="pointer-events-auto mt-2 w-full cursor-pointer rounded bg-white/15 py-1 font-semibold hover:bg-white/25"
+        className="mt-2 w-full bg-white/15 font-semibold"
       >
         {running ? 'Stop frame check' : 'Start one-minute frame check'}
-      </button>
+      </PanelButton>
 
       <div data-testid="check" className="mt-1.5">
         {status.phase === 'running' && (

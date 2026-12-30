@@ -4,9 +4,9 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-Phase 1 is done and checked on the MacBook. Phase 2 is in progress (#36): the engine and the five-speed Automatic drive the rear wheels, and M switches to Manual. The turbo, the other drivetrains and Differential lock are still to come.
+Phase 1 is done and checked on the MacBook. Phase 2 is in progress (#36): the engine, with an optional turbo, and the five-speed Automatic drive the rear wheels, and M switches to Manual. The other drivetrains and Differential lock are still to come.
 
-P opens the Developer panel; its button runs the one-minute frame check (full-screen Chrome, driving, on the MacBook's own display).
+P opens the Developer panel. It picks a Ready-made setup (Stock or Turbo RWD), and its frame check button runs the one-minute frame check (full-screen Chrome, driving, on the MacBook's own display).
 
 ## Commands
 
@@ -22,7 +22,7 @@ Needs Node 22 (22.12 or later), 24, or 26 and later.
 ## Structure
 
 - `src/main.tsx`: starts the drive in a full-window canvas and mounts React above it
-- `src/simulation/`: physics. No React, Three.js or browser features. `driveSession.ts` is its only entry for the scene and tests. `powertrain.ts` holds the engine, clutch and gearbox, `automatic.ts` the choice of gear, and `engine.ts` the torque curve and Shift points
+- `src/simulation/`: physics. No React, Three.js or browser features. `driveSession.ts` is its only entry for the scene and tests. `powertrain.ts` holds the engine, clutch and gearbox, `automatic.ts` the choice of gear, `engine.ts` the torque curve and Shift points, `turbo.ts` the boost, and `readyMadeSetups.ts` the setups the panel offers
 - `src/input/`: reports which controls the keyboard holds, the view and panel keys and mouse drags
 - `src/scene/`: plain Three.js; its frame loop runs outside React
 - `src/interface/`: React, for menus and on-screen text

@@ -1,5 +1,5 @@
 /** The Automatic: which gear it wants, from the wheels, the road speed and the pedals. */
-import { allowedShare, shiftPoints } from './engine'
+import { allowedShare, peakTorque, shiftPoints, type SteadyBoost } from './engine'
 import { GRAVITY } from './physicsWorld'
 import { fromRpm, type Setup } from './setup'
 
@@ -29,8 +29,8 @@ export interface Rolling {
   road: number
 }
 
-export function createAutomatic(setup: Setup) {
-  const points = shiftPoints(setup)
+export function createAutomatic(setup: Setup, steadyBoost: SteadyBoost) {
+  const points = shiftPoints(setup, steadyBoost)
   /** Turns of the engine for each turn of the driven wheels. */
   const overall = (gear: number) => setup.gearRatios[gear - 1]! * setup.finalDrive
 
@@ -38,12 +38,11 @@ export function createAutomatic(setup: Setup) {
   const rearWeight = setup.mass * GRAVITY * (1 - setup.frontWeightShare)
   const tyrePush =
     (setup.peakGrip * rearWeight) / (1 - (setup.peakGrip * setup.cgHeight) / setup.wheelbase)
-  const peakTorque =
-    setup.displacement * Math.max(...setup.torqueCurve.map((point) => point.torque))
+  const peak = peakTorque(setup, steadyBoost)
   /** Whether a gear can pull without only spinning the wheels. */
   const grips = setup.gearRatios.map(
     (_, i) =>
-      (peakTorque * allowedShare(setup, i + 1) * overall(i + 1) * (1 - setup.drivetrainLoss)) /
+      (peak * allowedShare(setup, i + 1) * overall(i + 1) * (1 - setup.drivetrainLoss)) /
         setup.wheelRadius <=
       tyrePush,
   )

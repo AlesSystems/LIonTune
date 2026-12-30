@@ -1,5 +1,5 @@
 /**
- * Engine, clutch, gearbox and open differential, from the pedal to the
+ * Engine, turbo, clutch, gearbox and open differential, from the pedal to the
  * drive torque on each rear wheel.
  *
  * Seen through 1st gear, the engine's inertia is about ten times the wheels', so
@@ -7,9 +7,10 @@
  * torque is solved so that both sides of the clutch end the step at one speed.
  */
 import { createAutomatic } from './automatic'
-import { allowedShare, torquePerVolume } from './engine'
+import { allowedShare, boosted, peakTorque, torquePerVolume } from './engine'
 import { ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
 import { fromRpm, type Setup } from './setup'
+import { createTurbo } from './turbo'
 
 /** The engine stays cut until it has dropped this far below the limit. */
 const LIMITER_DROP = fromRpm(150)
@@ -46,6 +47,8 @@ export interface PowertrainState {
   engineSpeed: number
   /** N·m at the crank in the last step, negative when the engine resists. */
   engineTorque: number
+  /** Pa above atmosphere. */
+  boost: number
   /** rad/s */
   engineSpeedLimit: number
 }
@@ -54,11 +57,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 export function createPowertrain(setup: Setup) {
   const { idleSpeed: idle, engineSpeedLimit: limit, engineInertia: inertia } = setup
-  let nextGear = createAutomatic(setup)
-  const capacity =
-    CLUTCH_CAPACITY *
-    setup.displacement *
-    Math.max(...setup.torqueCurve.map((point) => point.torque))
+  const turbo = createTurbo(setup)
+  let nextGear = createAutomatic(setup, turbo.steady)
+  const capacity = CLUTCH_CAPACITY * peakTorque(setup, turbo.steady)
   const efficiency = 1 - setup.drivetrainLoss
   const shiftLength = Math.round(setup.shiftTime / STEP)
 
@@ -157,7 +158,7 @@ export function createPowertrain(setup: Setup) {
     const stopped = rolled && roadSpeed < STOPPED_SPEED
     if (stopped) rolled = false
     // The Automatic starts afresh when it takes over again.
-    if (wasManual && !controls.manual) nextGear = createAutomatic(setup)
+    if (wasManual && !controls.manual) nextGear = createAutomatic(setup, turbo.steady)
     wasManual = controls.manual
 
     const free = shiftSteps === 0
@@ -188,6 +189,9 @@ export function createPowertrain(setup: Setup) {
 
     if (engineSpeed >= limit) limiting = true
     else if (engineSpeed <= limit - LIMITER_DROP) limiting = false
+    // The turbo follows the pedal and not the limiter or a shift, so that their
+    // short cuts don't lose boost.
+    const boost = turbo.step(engineSpeed, controls.brake > 0 ? 0 : response)
     // The brake cuts the engine at once, while the accelerator is still being released.
     const fuelled = limiting || controls.brake > 0 ? 0 : throttle
     const full =
@@ -196,7 +200,8 @@ export function createPowertrain(setup: Setup) {
       setup.engineBraking *
       setup.displacement *
       Math.max(0, (engineSpeed - idle) / (limit - idle))
-    engineTorque = fuelled * full - (1 - fuelled) * resisting
+    // Boost raises only the driving torque.
+    engineTorque = fuelled * full * boosted(boost) - (1 - fuelled) * resisting
 
     const ratio = overall(gear)
     shifting = shiftSteps > 0
@@ -250,6 +255,7 @@ export function createPowertrain(setup: Setup) {
     shifting,
     engineSpeed,
     engineTorque,
+    boost: turbo.read(),
     engineSpeedLimit: limit,
   })
 

@@ -35,6 +35,18 @@ export interface Setup {
   engineBraking: number
   /** How quickly the engine follows the pedal: a first-order time constant in s. */
   throttleResponse: number
+  /**
+   * The most the turbo raises the pressure above atmosphere, in Pa. 100,000 Pa,
+   * which is 1 bar, doubles the engine's torque. 0 means no turbo.
+   */
+  boostPressure: number
+  /**
+   * How late boost arrives, in s. It is the first-order time constant with which
+   * boost follows the pedal and the engine speed, and each second of it also
+   * raises the engine speed for full boost by 2,000 RPM, from 2,000 RPM at none.
+   * Boost starts at half the full-boost speed. At 0 boost is immediate.
+   */
+  turboLag: number
   /** From 1st up. */
   gearRatios: readonly number[]
   reverseRatio: number
@@ -130,6 +142,8 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   // 56 N·m at 2 L.
   engineBraking: 28_000,
   throttleResponse: 0.1,
+  boostPressure: 0,
+  turboLag: 0.5,
   gearRatios: Object.freeze([3.6, 2.1, 1.4, 1.03, 0.82]),
   reverseRatio: 3.4,
   finalDrive: 4.1,
