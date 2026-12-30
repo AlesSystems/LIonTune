@@ -4,7 +4,7 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-Phase 1 is done and checked on the MacBook. Phase 2 (#36) is built and waits for the check on the MacBook (#41): the engine, with an optional turbo, and the five-speed Automatic drive the front wheels, the rear wheels or all four, with an open or locked differential, and M switches to Manual.
+Phases 1 and 2 are done and checked on the MacBook. Phase 3 (#46) is next. Since Phase 2 (#36) the engine, with an optional turbo, and the five-speed Automatic drive the front wheels, the rear wheels or all four, with an open or locked differential, and M switches to Manual.
 
 P opens the Developer panel. It picks one of the five Ready-made setups, and its frame check button runs the one-minute frame check (full-screen Chrome, driving, on the MacBook's own display).
 

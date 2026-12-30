@@ -6,7 +6,7 @@ A physics-based car tuning and driving simulator that runs in the browser.
 
 The idea is a simple loop: **Tune → Drive → Measure → Improve**. Every tuning change must affect the physics, and you must be able to measure the difference.
 
-> **Status:** planning. There is no app to run yet. Phase 1, a drivable car on a testing ground, is next, and its [spec](https://github.com/AlesSystems/LIonTune/issues/14) is written. Everything below describes what is planned.
+> **Status:** phases 1 and 2 are done. You can drive the car on the testing ground, in Automatic or Manual, and compare five ready-made setups. Phase 3, the tuning garage, is next, and its [spec](https://github.com/AlesSystems/LIonTune/issues/46) is written. To run it, use the commands in [CLAUDE.md](CLAUDE.md#commands). The rest of this page describes the whole plan.
 
 ## The first version
 
