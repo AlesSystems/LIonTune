@@ -136,6 +136,9 @@ export function createVehicle(setup: Setup) {
 
   const forwardSpeed = () => dot(body.linvel(), rotate(body.rotation(), vector(0, 0, 1)))
 
+  /** m/s over the ground, in whichever direction the Sedan is going. */
+  const groundSpeed = () => Math.hypot(body.linvel().x, body.linvel().z)
+
   /**
    * A front wheel's angle for the steering input. The two point at the same
    * turning centre on the rear axle's line (Ackermann), so the inner one turns
@@ -345,5 +348,5 @@ export function createVehicle(setup: Setup) {
   }
 
   senseGround()
-  return { step, read, forwardSpeed, free: () => world.free() }
+  return { step, read, forwardSpeed, groundSpeed, free: () => world.free() }
 }

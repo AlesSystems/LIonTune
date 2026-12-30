@@ -12,7 +12,7 @@ export type { WheelState } from './vehicle'
 export interface HeldControls {
   /** Drives forwards, or brakes while rolling backwards. */
   accelerate: boolean
-  /** Brakes, or drives backwards once stopped. */
+  /** Brakes until stopped, then drives backwards. */
   brake: boolean
   steerLeft: boolean
   steerRight: boolean
@@ -42,7 +42,10 @@ const LONGEST_GAP = 0.25
 const PEDAL_TRAVEL_TIME = 0.2
 /** Seconds for the steering to travel from straight ahead to full lock. */
 const STEER_TRAVEL_TIME = 0.35
-/** The Sedan counts as stopped below this speed, and as rolling above the next. */
+/**
+ * The Sedan counts as stopped below this speed, in m/s, and as rolling forwards
+ * above the next.
+ */
 const STOPPED_SPEED = 0.1
 const ROLLING_SPEED = 0.5
 
@@ -63,7 +66,8 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
     return {
       vehicle: createVehicle(values),
       controls: released(),
-      reversing: false,
+      /** Set by the brake key once stopped, and held until driving forwards again. */
+      reverseEngaged: false,
       steps: 0,
     }
   }
@@ -80,26 +84,31 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
   let previous = current
 
   /**
-   * What the keys ask for. Brake-then-reverse decides which way they drive and
-   * which of them brakes.
+   * What the keys ask for. The accelerate key drives forwards, or brakes while
+   * rolling backwards. The brake key brakes until the Sedan has stopped moving
+   * over the ground in any direction, which engages reverse.
    */
   function demand(held: HeldControls): Controls {
-    const speed = drive.vehicle.forwardSpeed()
-    if (held.accelerate && !held.brake) {
-      if (speed > -STOPPED_SPEED) drive.reversing = false
-      else if (speed < -ROLLING_SPEED) drive.reversing = true
-    } else if (held.brake && !held.accelerate) {
-      if (speed < STOPPED_SPEED) drive.reversing = true
-      else if (speed > ROLLING_SPEED) drive.reversing = false
+    const forwardSpeed = drive.vehicle.forwardSpeed()
+    if (held.accelerate || forwardSpeed > ROLLING_SPEED) drive.reverseEngaged = false
+    else if (held.brake && drive.vehicle.groundSpeed() < STOPPED_SPEED) drive.reverseEngaged = true
+
+    let driving = held.accelerate
+    let braking = held.brake
+    let reversing = false
+    if (held.accelerate && !held.brake && forwardSpeed < -STOPPED_SPEED) {
+      driving = false
+      braking = true
+    } else if (held.brake && !held.accelerate && drive.reverseEngaged) {
+      driving = true
+      braking = false
+      reversing = true
     }
-    const [driving, braking] = drive.reversing
-      ? [held.brake, held.accelerate]
-      : [held.accelerate, held.brake]
     // With both keys held the brake wins.
     const power = Number(driving && !braking)
     return {
-      forward: drive.reversing ? 0 : power,
-      reverse: drive.reversing ? power : 0,
+      forward: reversing ? 0 : power,
+      reverse: reversing ? power : 0,
       brake: Number(braking),
       handbrake: Number(held.handbrake),
       steer: Number(held.steerLeft) - Number(held.steerRight),
