@@ -11,31 +11,44 @@ const KEYS: Record<string, keyof HeldControls> = {
   ArrowRight: 'steerRight',
   Space: 'handbrake',
   KeyR: 'reset',
+  KeyE: 'shiftUp',
+  KeyQ: 'shiftDown',
+  KeyM: 'switchMode',
 }
 
-/** Listens to the keyboard and returns a reader of the controls now held. */
-export function createKeyboard(): () => HeldControls {
+/**
+ * Listens to the keyboard and returns a reader of the controls now held, and of
+ * any key tapped since the last reading, so that a quick tap is not missed.
+ */
+export function createKeyboard(target: EventTarget = window): () => HeldControls {
   const down = new Set<string>()
+  const tapped = new Set<string>()
+  const forget = () => {
+    down.clear()
+    tapped.clear()
+  }
 
   // macOS browsers report no release for a letter let go while Cmd is held, so
   // forget every key when Cmd goes down or up.
-  const clearOnMeta = (event: KeyboardEvent) => {
-    if (event.key === 'Meta') down.clear()
+  const clearOnMeta = (event: Event) => {
+    if ((event as KeyboardEvent).key === 'Meta') forget()
   }
-  window.addEventListener('keydown', clearOnMeta)
-  window.addEventListener('keyup', clearOnMeta)
+  target.addEventListener('keydown', clearOnMeta)
+  target.addEventListener('keyup', clearOnMeta)
 
-  window.addEventListener('keydown', (event) => {
+  target.addEventListener('keydown', (pressed) => {
+    const event = pressed as KeyboardEvent
     if (!Object.hasOwn(KEYS, event.code)) return
     // Leave browser shortcuts such as Cmd+R alone.
     if (event.metaKey || event.ctrlKey || event.altKey) return
     // Arrows and Space would otherwise scroll the page.
     if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault()
     down.add(event.code)
+    tapped.add(event.code)
   })
-  window.addEventListener('keyup', (event) => down.delete(event.code))
+  target.addEventListener('keyup', (event) => down.delete((event as KeyboardEvent).code))
   // Releases that happen while another window has focus are never reported.
-  window.addEventListener('blur', () => down.clear())
+  target.addEventListener('blur', forget)
 
   return () => {
     const held: HeldControls = {
@@ -45,8 +58,12 @@ export function createKeyboard(): () => HeldControls {
       steerRight: false,
       handbrake: false,
       reset: false,
+      shiftUp: false,
+      shiftDown: false,
+      switchMode: false,
     }
-    for (const code of down) held[KEYS[code]!] = true
+    for (const code of [...down, ...tapped]) held[KEYS[code]!] = true
+    tapped.clear()
     return held
   }
 }

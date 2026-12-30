@@ -23,6 +23,9 @@ export function Engine({ readout, children }: { readout: Readout; children: Reac
       return gear === undefined ? '–' : gear < 0 ? 'R' : String(gear)
     }, [readout]),
   )
+  const mode = useSampled(
+    useCallback(() => (readout.snapshot()?.mode === 'manual' ? 'MANUAL' : 'AUTO'), [readout]),
+  )
   const rpm = useSampled(
     useCallback(() => {
       const speed = readout.snapshot()?.engineSpeed ?? 0
@@ -47,9 +50,15 @@ export function Engine({ readout, children }: { readout: Readout; children: Reac
   return (
     <>
       <div className="flex items-baseline justify-between">
-        <span data-testid="gear" className="w-10 text-center text-5xl font-bold">
-          {gear}
-        </span>
+        {/* A fixed width, so that nothing moves when the mode changes. */}
+        <div className="flex w-14 flex-col items-center">
+          <span data-testid="gear" className="text-5xl font-bold">
+            {gear}
+          </span>
+          <span data-testid="mode" className="text-xs font-semibold text-slate-300">
+            {mode}
+          </span>
+        </div>
         {children}
       </div>
 

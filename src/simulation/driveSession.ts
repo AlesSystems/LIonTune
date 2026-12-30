@@ -1,5 +1,5 @@
 /** The one way into the simulation for the scene and the tests. */
-import { createPhysicsWorld, STEP } from './physicsWorld'
+import { createPhysicsWorld, ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
 import { stockSetup, type Setup } from './setup'
 import { distanceMarkers, hasLeft, testingGround, type TestingGround } from './testingGround'
 import { createVehicle, type Controls, type VehicleState } from './vehicle'
@@ -22,7 +22,14 @@ export interface HeldControls {
   /** Brakes the rear wheels only. */
   handbrake: boolean
   reset: boolean
+  /** In Manual, one gear per press. */
+  shiftUp: boolean
+  shiftDown: boolean
+  /** Between Automatic and Manual, once per press. */
+  switchMode: boolean
 }
+
+export type Mode = 'automatic' | 'manual'
 
 export interface Snapshot extends VehicleState {
   /** Steps since the start or the last Reset. */
@@ -31,6 +38,7 @@ export interface Snapshot extends VehicleState {
   time: number
   /** Backing up on purpose with the brake key, not sliding backwards. */
   reverseEngaged: boolean
+  mode: Mode
 }
 
 /** The last two snapshots, and how far the clock is from one to the next. */
@@ -47,12 +55,9 @@ const LONGEST_GAP = 0.25
 const PEDAL_TRAVEL_TIME = 0.2
 /** Seconds for the steering to travel from straight ahead to full lock. */
 const STEER_TRAVEL_TIME = 0.35
-/**
- * The Sedan counts as stopped below this speed, in m/s, and as rolling forwards
- * above the next.
- */
-const STOPPED_SPEED = 0.1
-const ROLLING_SPEED = 0.5
+/** The controls that act once for each press, however long the key is held. */
+const PRESSES = ['reset', 'shiftUp', 'shiftDown', 'switchMode'] as const
+type Press = (typeof PRESSES)[number]
 
 export async function createDriveSession(
   setup: Readonly<Setup> = stockSetup,
@@ -68,6 +73,8 @@ export async function createDriveSession(
   }
 
   const released = (): Controls => ({
+    manual: false,
+    shift: 0,
     throttle: 0,
     reverse: false,
     brake: 0,
@@ -85,13 +92,18 @@ export async function createDriveSession(
     }
   }
   let drive = start()
-  let resetHeld = false
+  /** The player's choice, which a Reset keeps. */
+  let mode: Mode = 'automatic'
+  const wasHeld = { reset: false, shiftUp: false, shiftDown: false, switchMode: false }
+  /** Presses still to act on. A call to advance can run no step at all. */
+  const pending = new Set<Press>()
   let leftover = 0
 
   const snapshot = (): Snapshot => ({
     step: drive.steps,
     time: drive.steps * STEP,
     reverseEngaged: drive.reverseEngaged,
+    mode,
     ...drive.vehicle.read(),
   })
   let current = snapshot()
@@ -111,7 +123,7 @@ export async function createDriveSession(
    * accelerate key drives forwards, even in a slide, and brakes only while the
    * Sedan is backing up with reverse engaged.
    */
-  function demand(held: HeldControls): Controls {
+  function demand(held: HeldControls) {
     const forwardSpeed = drive.vehicle.forwardSpeed()
     const backedToRest = held.accelerate && forwardSpeed >= -STOPPED_SPEED
     if (forwardSpeed > ROLLING_SPEED || backedToRest) drive.reverseEngaged = false
@@ -145,12 +157,18 @@ export async function createDriveSession(
   }
 
   function step(held: HeldControls) {
-    const pressedReset = held.reset && !resetHeld
-    resetHeld = held.reset
-    if (pressedReset) return restart()
+    if (pending.has('switchMode')) mode = mode === 'automatic' ? 'manual' : 'automatic'
+    const shift = pending.has('shiftUp')
+      ? pending.has('shiftDown') ? 0 : 1
+      : pending.has('shiftDown') ? -1 : 0
+    const reset = pending.has('reset')
+    pending.clear()
+    if (reset) return restart()
     const target = demand(held)
     const last = drive.controls
     drive.controls = {
+      manual: mode === 'manual',
+      shift,
       throttle: ramp(last.throttle, target.throttle),
       reverse: target.reverse,
       brake: ramp(last.brake, target.brake),
@@ -169,6 +187,10 @@ export async function createDriveSession(
     /** Runs the whole steps that fit in the time passed; the rest carries over. */
     advance(elapsedSeconds: number, held: HeldControls): Frame {
       if (elapsedSeconds > 0 && elapsedSeconds <= LONGEST_GAP) leftover += elapsedSeconds
+      for (const press of PRESSES) {
+        if (held[press] && !wasHeld[press]) pending.add(press)
+        wasHeld[press] = held[press]
+      }
       // The margin keeps rounding in the sum from losing a step.
       const steps = Math.floor(leftover / STEP + 1e-6)
       leftover = Math.max(0, leftover - steps * STEP)

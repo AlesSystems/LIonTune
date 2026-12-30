@@ -8,7 +8,7 @@
  */
 import { createAutomatic } from './automatic'
 import { allowedShare, torquePerVolume } from './engine'
-import { STEP } from './physicsWorld'
+import { ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
 import { fromRpm, type Setup } from './setup'
 
 /** The engine stays cut until it has dropped this far below the limit. */
@@ -31,6 +31,10 @@ export interface PowertrainControls {
   reverse: boolean
   brake: number
   handbrake: number
+  /** The player chooses the gear. */
+  manual: boolean
+  /** A press of a shift key in this step: 1 for up, -1 for down. */
+  shift: -1 | 0 | 1
 }
 
 export interface PowertrainState {
@@ -50,7 +54,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 export function createPowertrain(setup: Setup) {
   const { idleSpeed: idle, engineSpeedLimit: limit, engineInertia: inertia } = setup
-  const nextGear = createAutomatic(setup)
+  let nextGear = createAutomatic(setup)
   const capacity =
     CLUTCH_CAPACITY *
     setup.displacement *
@@ -62,6 +66,9 @@ export function createPowertrain(setup: Setup) {
   /** Steps left of the change of gear in progress. */
   let shiftSteps = 0
   let shifting = false
+  /** The Sedan has been rolling and has not come to a stop since. */
+  let rolled = false
+  let wasManual = false
   let engineSpeed = idle
   let engineTorque = 0
   /** The pedal as the engine has followed it. */
@@ -73,6 +80,17 @@ export function createPowertrain(setup: Setup) {
   /** Turns of the engine for each turn of the driven wheels, negative in reverse. */
   const overall = (g: number) =>
     (g < 0 ? -setup.reverseRatio : setup.gearRatios[g - 1]!) * setup.finalDrive
+
+  /**
+   * The gear the player's press asks for. A lower one is refused if the fastest
+   * wheel would turn the engine past its limit in it: all four count, as the
+   * handbrake can lock the driven ones.
+   */
+  function shifted(press: number, spins: readonly number[]) {
+    if (press > 0) return Math.min(setup.gearRatios.length, gear + 1)
+    const overRevs = gear > 1 && Math.max(0, ...spins) * overall(gear - 1) > limit
+    return press < 0 && gear > 1 && !overRevs ? gear - 1 : gear
+  }
 
   /** The engine on its own for a step, with the clutch open. */
   function freeRev() {
@@ -135,18 +153,30 @@ export function createPowertrain(setup: Setup) {
       (controls.throttle - response) * (1 - Math.exp(-STEP / setup.throttleResponse))
     const driven = (spins[2]! + spins[3]!) / 2
 
-    if (shiftSteps === 0) {
-      let wanted = 1
-      if (controls.reverse) wanted = -1
-      else if (gear > 0) {
-        const pressed = controls.throttle > 0 && controls.brake === 0
-        const fastest = Math.max(0, ...spins)
-        wanted = nextGear(gear, pressed, { driven, fastest, road: roadSpeed })
-      }
-      if (wanted !== gear) {
-        gear = wanted
-        shiftSteps = shiftLength
-      }
+    if (roadSpeed > ROLLING_SPEED) rolled = true
+    const stopped = rolled && roadSpeed < STOPPED_SPEED
+    if (stopped) rolled = false
+    // The Automatic starts afresh when it takes over again.
+    if (wasManual && !controls.manual) nextGear = createAutomatic(setup)
+    wasManual = controls.manual
+
+    const free = shiftSteps === 0
+    let wanted = gear
+    if (controls.reverse) {
+      if (free) wanted = -1
+    } else if (gear < 0) {
+      if (free) wanted = 1
+    } else if (controls.manual) {
+      // Also during a change of gear, which then starts again for the new one.
+      wanted = stopped ? 1 : shifted(controls.shift, spins)
+    } else if (free) {
+      const pressed = controls.throttle > 0 && controls.brake === 0
+      const fastest = Math.max(0, ...spins)
+      wanted = nextGear(gear, pressed, { driven, fastest, road: roadSpeed })
+    }
+    if (wanted !== gear) {
+      gear = wanted
+      shiftSteps = shiftLength
     }
 
     let throttle = response

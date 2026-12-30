@@ -18,6 +18,9 @@ const none: HeldControls = {
   steerRight: false,
   handbrake: false,
   reset: false,
+  shiftUp: false,
+  shiftDown: false,
+  switchMode: false,
 }
 const accelerate: HeldControls = { ...none, accelerate: true }
 const brake: HeldControls = { ...none, brake: true }

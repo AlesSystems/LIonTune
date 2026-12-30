@@ -3,6 +3,8 @@ const KEYS = [
   ['S ↓', 'Brake, then reverse'],
   ['A D ← →', 'Steer'],
   ['Space', 'Handbrake'],
+  ['M', 'Automatic or Manual'],
+  ['E Q', 'Shift up, down'],
   ['C', 'Change view'],
   ['R', 'Reset'],
   ['Drag', 'Look around'],
