@@ -35,12 +35,32 @@ export interface TunedValues {
   torqueSplit: number
   /** 0 to 1 */
   differentialLock: number
+  /** Peak grip coefficient of the tyres. */
+  peakGrip: number
+  /** Brake torque of all four wheels together at full pedal, in N·m. */
+  brakeTorque: number
+  /** Share of the brake torque on the front wheels, 0 to 1. */
+  brakeFrontShare: number
+  dragCoefficient: number
+  /** kg */
+  mass: number
+  /** Share of the weight on the front wheels at rest, 0 to 1. */
+  frontWeightShare: number
 }
 
 export type ControlId = keyof TunedValues
 /** The controls set with a number. */
 export type NumberId = Exclude<ControlId, 'drivetrain'>
-export type Group = 'Engine' | 'Turbo' | 'ECU' | 'Transmission' | 'Drivetrain'
+export type Group =
+  | 'Engine'
+  | 'Turbo'
+  | 'ECU'
+  | 'Transmission'
+  | 'Drivetrain'
+  | 'Tyres'
+  | 'Brakes'
+  | 'Aerodynamics'
+  | 'Weight'
 
 interface Described {
   group: Group
@@ -98,6 +118,9 @@ const inRpm = { show: (value: number) => (value * 30) / Math.PI, store: fromRpm 
 const BAR = 100_000
 const asPercent = { unit: '%', step: 1, decimals: 0, ...scaled(100) }
 const asRatio = { kind: 'number', unit: '', decimals: 2, ...scaled(1) } as const
+
+/** The Stock setup's drag coefficient. With its drag area it fixes the frontal area. */
+const STOCK_DRAG = 0.3
 
 /** A gear stops short of its neighbours, so that the gears stay in order. */
 const gearControl = (id: (typeof gears)[number], i: number): NumberControl => ({
@@ -242,6 +265,68 @@ export const controls: readonly Control[] = [
     max: 100,
     ...asPercent,
   },
+  {
+    ...asRatio,
+    id: 'peakGrip',
+    group: 'Tyres',
+    label: 'Grip',
+    min: 0.6,
+    max: 1.4,
+    step: 0.01,
+  },
+  {
+    kind: 'number',
+    id: 'brakeTorque',
+    group: 'Brakes',
+    label: 'Force',
+    unit: '%',
+    min: 50,
+    max: 200,
+    step: 1,
+    decimals: 0,
+    // Of the stock torque. By the ratio, so that 100% is exactly it.
+    show: (value) => (value / stockSetup.brakeTorque) * 100,
+    store: (shown) => (shown / 100) * stockSetup.brakeTorque,
+  },
+  {
+    kind: 'number',
+    id: 'brakeFrontShare',
+    group: 'Brakes',
+    label: 'Front share',
+    min: 40,
+    max: 90,
+    ...asPercent,
+  },
+  {
+    ...asRatio,
+    id: 'dragCoefficient',
+    group: 'Aerodynamics',
+    label: 'Drag coefficient',
+    min: 0.2,
+    max: 0.5,
+    step: 0.01,
+  },
+  {
+    kind: 'number',
+    id: 'mass',
+    group: 'Weight',
+    label: 'Mass',
+    unit: 'kg',
+    min: 900,
+    max: 2500,
+    step: 10,
+    decimals: 0,
+    ...scaled(1),
+  },
+  {
+    kind: 'number',
+    id: 'frontWeightShare',
+    group: 'Weight',
+    label: 'Front share',
+    min: 35,
+    max: 65,
+    ...asPercent,
+  },
 ]
 
 /** The point of the stock Torque curve with the most torque. */
@@ -267,6 +352,12 @@ export const tunedValues = (setup: Readonly<Setup>): TunedValues => ({
   drivetrain: setup.drivetrain,
   torqueSplit: setup.torqueSplit,
   differentialLock: setup.differentialLock,
+  peakGrip: setup.peakGrip,
+  brakeTorque: setup.brakeTorque,
+  brakeFrontShare: setup.brakeFrontShare,
+  dragCoefficient: (setup.dragArea / stockSetup.dragArea) * STOCK_DRAG,
+  mass: setup.mass,
+  frontWeightShare: setup.frontWeightShare,
 })
 
 export const stockValues: Readonly<TunedValues> = Object.freeze(tunedValues(stockSetup))
@@ -274,14 +365,17 @@ export const stockValues: Readonly<TunedValues> = Object.freeze(tunedValues(stoc
 /**
  * The full Setup with these values, on top of the Stock setup. The Torque curve is
  * always the stock one with its RPM axis scaled, so its peak torque stays and a
- * later peak gives more power.
+ * later peak gives more power. The frontal area is fixed, so the drag area follows
+ * the drag coefficient.
  */
 export function tunedSetup(values: Readonly<TunedValues>): Setup {
-  const { peakTorqueSpeed, gear1, gear2, gear3, gear4, gear5, ...rest } = values
+  const { peakTorqueSpeed, gear1, gear2, gear3, gear4, gear5, dragCoefficient, ...rest } = values
   const stretch = peakTorqueSpeed / stockPeakSpeed
   return {
     ...stockSetup,
     ...rest,
+    // By the ratio, so that the stock coefficient gives exactly the stock area.
+    dragArea: (dragCoefficient / STOCK_DRAG) * stockSetup.dragArea,
     gearRatios: [gear1, gear2, gear3, gear4, gear5],
     torqueCurve: stockSetup.torqueCurve.map(({ speed, torque }) => ({
       speed: speed * stretch,
