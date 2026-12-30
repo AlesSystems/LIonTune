@@ -1,7 +1,7 @@
 /** The one way into the simulation for the scene and the tests. */
 import { createPhysicsWorld, STEP } from './physicsWorld'
 import { stockSetup, type Setup } from './setup'
-import { createVehicle, type Pedals, type VehicleState } from './vehicle'
+import { createVehicle, type Controls, type VehicleState } from './vehicle'
 
 export { STEP, stockSetup }
 export type { Setup }
@@ -12,8 +12,12 @@ export type { WheelState } from './vehicle'
 export interface HeldControls {
   /** Drives forwards, or brakes while rolling backwards. */
   accelerate: boolean
-  /** Brakes, or drives backwards once stopped. */
+  /** Brakes until stopped, then drives backwards. */
   brake: boolean
+  steerLeft: boolean
+  steerRight: boolean
+  /** Brakes the rear wheels only. */
+  handbrake: boolean
   reset: boolean
 }
 
@@ -36,7 +40,12 @@ export interface Frame {
 const LONGEST_GAP = 0.25
 /** Seconds for a pedal to travel fully. */
 const PEDAL_TRAVEL_TIME = 0.2
-/** The Sedan counts as stopped below this speed, and as rolling above the next. */
+/** Seconds for the steering to travel from straight ahead to full lock. */
+const STEER_TRAVEL_TIME = 0.35
+/**
+ * The Sedan counts as stopped below this speed, in m/s, and as rolling forwards
+ * above the next.
+ */
 const STOPPED_SPEED = 0.1
 const ROLLING_SPEED = 0.5
 
@@ -45,13 +54,20 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
   ;(await createPhysicsWorld()).free()
   const values = { ...setup }
 
-  const released = (): Pedals => ({ forward: 0, reverse: 0, brake: 0 })
+  const released = (): Controls => ({
+    forward: 0,
+    reverse: 0,
+    brake: 0,
+    handbrake: 0,
+    steer: 0,
+  })
 
   function start() {
     return {
       vehicle: createVehicle(values),
-      pedals: released(),
-      reversing: false,
+      controls: released(),
+      /** Set by the brake key once stopped, and held until driving forwards again. */
+      reverseEngaged: false,
       steps: 0,
     }
   }
@@ -67,31 +83,41 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
   let current = snapshot()
   let previous = current
 
-  /** Brake-then-reverse: which way the keys drive, and which of them brakes. */
-  function demand(held: HeldControls): Pedals {
-    const speed = drive.vehicle.forwardSpeed()
-    if (held.accelerate && !held.brake) {
-      if (speed > -STOPPED_SPEED) drive.reversing = false
-      else if (speed < -ROLLING_SPEED) drive.reversing = true
-    } else if (held.brake && !held.accelerate) {
-      if (speed < STOPPED_SPEED) drive.reversing = true
-      else if (speed > ROLLING_SPEED) drive.reversing = false
+  /**
+   * What the keys ask for. The accelerate key drives forwards, or brakes while
+   * rolling backwards. The brake key brakes until the Sedan has stopped moving
+   * over the ground in any direction, which engages reverse.
+   */
+  function demand(held: HeldControls): Controls {
+    const forwardSpeed = drive.vehicle.forwardSpeed()
+    if (held.accelerate || forwardSpeed > ROLLING_SPEED) drive.reverseEngaged = false
+    else if (held.brake && drive.vehicle.groundSpeed() < STOPPED_SPEED) drive.reverseEngaged = true
+
+    let driving = held.accelerate
+    let braking = held.brake
+    let reversing = false
+    if (held.accelerate && !held.brake && forwardSpeed < -STOPPED_SPEED) {
+      driving = false
+      braking = true
+    } else if (held.brake && !held.accelerate && drive.reverseEngaged) {
+      driving = true
+      braking = false
+      reversing = true
     }
-    const [driving, braking] = drive.reversing
-      ? [held.brake, held.accelerate]
-      : [held.accelerate, held.brake]
     // With both keys held the brake wins.
     const power = Number(driving && !braking)
     return {
-      forward: drive.reversing ? 0 : power,
-      reverse: drive.reversing ? power : 0,
+      forward: reversing ? 0 : power,
+      reverse: reversing ? power : 0,
       brake: Number(braking),
+      handbrake: Number(held.handbrake),
+      steer: Number(held.steerLeft) - Number(held.steerRight),
     }
   }
 
   /** Input ramping. It follows the keys only and never looks at the tyres. */
-  function ramp(from: number, to: number) {
-    const travel = STEP / PEDAL_TRAVEL_TIME
+  function ramp(from: number, to: number, travelTime = PEDAL_TRAVEL_TIME) {
+    const travel = STEP / travelTime
     return from + Math.min(travel, Math.max(-travel, to - from))
   }
 
@@ -106,12 +132,15 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
       return
     }
     const target = demand(held)
-    drive.pedals = {
-      forward: ramp(drive.pedals.forward, target.forward),
-      reverse: ramp(drive.pedals.reverse, target.reverse),
-      brake: ramp(drive.pedals.brake, target.brake),
+    const last = drive.controls
+    drive.controls = {
+      forward: ramp(last.forward, target.forward),
+      reverse: ramp(last.reverse, target.reverse),
+      brake: ramp(last.brake, target.brake),
+      handbrake: ramp(last.handbrake, target.handbrake),
+      steer: ramp(last.steer, target.steer, STEER_TRAVEL_TIME),
     }
-    drive.vehicle.step(drive.pedals)
+    drive.vehicle.step(drive.controls)
     drive.steps += 1
     previous = current
     current = snapshot()
