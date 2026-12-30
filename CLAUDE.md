@@ -27,6 +27,7 @@ Needs Node 22 (22.12 or later), 24, or 26 and later.
 - `src/scene/`: plain Three.js; its frame loop runs outside React
 - `src/interface/`: React, for menus and on-screen text
 - `tests/`: Vitest tests, run in Node
+- `public/`: files copied as they are into the build, such as the tab icons
 
 ## First version
 
