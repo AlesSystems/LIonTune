@@ -533,3 +533,51 @@ test.each([
   const base = { ...setup, handbrakeTorque: 1000 }
   expect(await after({ ...base, [field]: base[field] * 0.8 })).not.toEqual(await after(base))
 })
+
+/** m/s over the ground between two snapshots one step apart. */
+const groundSpeed = (from: Snapshot, to: Snapshot) =>
+  Math.hypot(to.position.x - from.position.x, to.position.z - from.position.z) / STEP
+
+test.each([15, 20, 25])(
+  'after a handbrake turn from %i m/s the brake key stops the Sedan before reversing',
+  async (speed) => {
+    const session = await at(speed)
+    let snapshot = drive(session, { ...left, handbrake: true }, 1.5)
+    // It has spun and is sliding, partly backwards, well above reverse drive's push.
+    expect(snapshot.forwardSpeed).toBeLessThan(-1)
+    let speedBefore = Infinity
+    let stopped = false
+    for (let i = 0; i < 6 / STEP && !stopped; i++) {
+      const next = step(session, brake)
+      const now = groundSpeed(snapshot, next)
+      if (i === 0) expect(now).toBeGreaterThan(5)
+      // Slowing all the way; the margin allows for the body settling.
+      expect(now).toBeLessThan(speedBefore + 0.05)
+      stopped = now < 0.1
+      speedBefore = now
+      snapshot = next
+    }
+    expect(stopped).toBe(true)
+    expect(drive(session, brake, 2).forwardSpeed).toBeLessThan(-3)
+  },
+)
+
+test('after a tap on accelerate the brake key still brakes a fast backwards roll', async () => {
+  const session = await at(25)
+  driveUntil(
+    session,
+    { ...left, handbrake: true },
+    (s) => s.forwardSpeed < -setup.reverseTopSpeed - 3,
+  )
+  const tapped = drive(session, accelerate, 0.1)
+  expect(tapped.forwardSpeed).toBeLessThan(-setup.reverseTopSpeed)
+  const braked = drive(session, brake, 0.75)
+  // Drag and rolling resistance alone would take off well under 1 m/s.
+  expect(braked.forwardSpeed).toBeGreaterThan(tapped.forwardSpeed + 3)
+})
+
+test('the handbrake locks both rear wheels against full drive', async () => {
+  const session = await at(15)
+  const { wheels } = drive(session, { ...accelerate, handbrake: true }, 0.5)
+  for (const wheel of [wheels[2]!, wheels[3]!]) expect(wheel.spinSpeed).toBe(0)
+})
