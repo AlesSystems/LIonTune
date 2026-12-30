@@ -1,4 +1,4 @@
-/** The fixed setups picked in the Developer panel to compare drives before the garage exists. */
+/** The fixed setups that the Garage lists first, as places to start. */
 import { stockSetup, type Setup } from './setup'
 
 export interface ReadyMadeSetup {

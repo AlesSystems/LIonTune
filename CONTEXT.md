@@ -53,7 +53,7 @@ How the engine's torque rises and falls with RPM. Tuning moves its peak towards 
 _Avoid_: Power curve, engine map
 
 **Ready-made setup**:
-One of the five fixed setups picked in the Developer panel to compare drives before the garage exists. Picking one Resets the Sedan.
+One of the five fixed Setups that the Garage lists first, as places to start. Loading one Resets the Sedan, and none can be overwritten, renamed or deleted.
 _Avoid_: Preset, tune, configuration
 
 **Automatic**:
@@ -105,5 +105,5 @@ Putting the Sedan back at its starting point, stopped. It happens on request or 
 _Avoid_: Respawn, restart
 
 **Developer panel**:
-A hidden panel for checking the simulation, with readouts such as frame rate, wheel loads, tyre slip and boost, and the Ready-made setups. It is not the player's telemetry.
+A hidden panel for checking the simulation, with readouts such as frame rate, wheel loads, tyre slip and boost, and the one-minute frame check. It is not the player's telemetry.
 _Avoid_: Telemetry, dashboard

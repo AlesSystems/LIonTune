@@ -21,7 +21,7 @@ export function Overlay({ readout, garage }: { readout: Readout; garage: Garage 
       {/* One column at the right edge. When there is too little height each panel scrolls. */}
       <div className="absolute top-3 right-3 bottom-3 flex w-72 flex-col gap-2">
         {garageOpen && <GaragePanel garage={garage} />}
-        {panelOpen && <DeveloperPanel readout={readout} garage={garage} />}
+        {panelOpen && <DeveloperPanel readout={readout} />}
       </div>
     </div>
   )

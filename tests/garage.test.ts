@@ -91,12 +91,13 @@ describe('the Garage model', () => {
     const garage = createGarage()
     garage.set('boostPressure', 1)
     expect(garage.state().values.boostPressure).toBe(100_000)
-    expect(garage.state().picked?.name).toBe('Turbo RWD')
+    expect(garage.setup()).toStrictEqual({ ...named('Turbo RWD') })
   })
 
   test('starts with the Stock setup', () => {
     expect(createGarage().setup()).toStrictEqual({ ...stockSetup })
-    expect(createGarage().state().picked?.name).toBe('Stock')
+    expect(createGarage().state().loaded).toEqual({ kind: 'ready-made', name: 'Stock' })
+    expect(createGarage().state().unsaved).toBe(false)
   })
 
   test('takes one control, or several, Back to stock and keeps the rest', () => {
@@ -124,16 +125,18 @@ describe('the Garage model', () => {
     expect(told).toBe(1)
   })
 
-  test('shows a picked Ready-made setup’s values, until one is changed', () => {
+  test('shows a loaded Ready-made setup’s values, until one is changed', () => {
     const garage = tuned({ displacement: 3 })
-    expect(garage.state().picked).toBeUndefined()
-    garage.pick({ name: 'Turbo FWD', setup: named('Turbo FWD') })
+    expect(garage.state().unsaved).toBe(true)
+    garage.load({ kind: 'ready-made', name: 'Turbo FWD' })
+    garage.loadWithoutSaving()
     expect(shown(garage, 'boostPressure')).toBe(1)
     expect(shown(garage, 'displacement')).toBe(2)
-    expect(garage.state().picked?.name).toBe('Turbo FWD')
+    expect(garage.state().loaded?.name).toBe('Turbo FWD')
+    expect(garage.state().unsaved).toBe(false)
     expect(garage.setup()).toStrictEqual({ ...named('Turbo FWD') })
     garage.set('boostPressure', 1.5)
-    expect(garage.state().picked).toBeUndefined()
+    expect(garage.state().unsaved).toBe(true)
     expect(garage.setup().drivetrain).toBe('FWD')
   })
 })

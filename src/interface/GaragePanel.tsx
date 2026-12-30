@@ -10,6 +10,7 @@ import {
 } from '../simulation/driveSession'
 import { NumberField } from './NumberField'
 import { PanelButton } from './PanelButton'
+import { SetupsSection } from './SetupsSection'
 import { Slider } from './Slider'
 
 /** Mechanical horsepower, in W. */
@@ -22,11 +23,11 @@ const groups = [...new Set(controls.map((control) => control.group))].map((name)
 }))
 
 /**
- * The Garage: the engine's peak figures, and every control by group. It redraws
- * when a value changes, never per frame.
+ * The Garage: the Setup being driven, the engine's peak figures, and every
+ * control by group. It redraws when a value changes, never per frame.
  */
 export function GaragePanel({ garage }: { garage: Garage }) {
-  const { values, peaks } = useSyncExternalStore(garage.subscribe, garage.state)
+  const { values, peaks, restoring } = useSyncExternalStore(garage.subscribe, garage.state)
 
   return (
     <section
@@ -34,15 +35,22 @@ export function GaragePanel({ garage }: { garage: Garage }) {
       className="pointer-events-auto flex min-h-0 flex-col rounded-lg bg-slate-950/80 text-xs text-white tabular-nums"
     >
       {/* Kept above the controls as they scroll, so a change shows at once. */}
-      <header className="px-3 pt-2 pb-1.5">
-        <h2 className="font-semibold">Garage</h2>
+      <header className="flex min-h-0 shrink-0 flex-col px-3 pt-2 pb-1.5">
+        {restoring ? (
+          <>
+            <h2 className="font-semibold">Garage</h2>
+            <p>Reading your setups…</p>
+          </>
+        ) : (
+          <SetupsSection garage={garage} />
+        )}
         <dl className="mt-1 grid grid-cols-2 gap-1">
           <Peak label="Peak power" value={(peaks.power / HP).toFixed(0)} unit="hp" />
           <Peak label="Peak torque" value={peaks.torque.toFixed(0)} unit="N·m" />
         </dl>
       </header>
 
-      <div className="min-h-0 overflow-y-auto px-3 pb-2">
+      <div className="min-h-0 overflow-y-auto px-3 pb-2" hidden={restoring}>
         {groups.map((group) => {
           const changed = group.controls
             .filter(({ id }) => values[id] !== stockValues[id])

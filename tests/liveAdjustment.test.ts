@@ -2,7 +2,6 @@ import { expect, test } from 'vitest'
 import { createGarage } from '../src/garage/garage'
 import {
   createDriveSession,
-  readyMadeSetups,
   STEP,
   testingGround,
   type ControlId,
@@ -230,11 +229,12 @@ test('a Reset for the same step as an adjustment restarts with the new values', 
   expectSameDrive(used.session, (await open(everything)).session)
 })
 
-test('a pick drops an adjustment still waiting', async () => {
+test('a load drops an adjustment still waiting', async () => {
   const used = await open()
   record(used.session, accelerate, 2)
   set(used.garage, everything)
-  used.garage.pick(readyMadeSetups[0]!)
+  used.garage.load({ kind: 'ready-made', name: 'Stock' })
+  used.garage.loadWithoutSaving()
   expectSameDrive(used.session, (await open()).session)
 })
 

@@ -199,13 +199,14 @@ describe('the gear and drivetrain controls', () => {
   test('each Ready-made setup shows its values, and they build it', () => {
     for (const name of ['Turbo AWD', 'Turbo FWD', 'Turbo RWD, locked differential']) {
       const garage = tuned({ gear1: 4, drivetrain: 'FWD' })
-      garage.pick({ name, setup: named(name) })
+      garage.load({ kind: 'ready-made', name })
+      garage.loadWithoutSaving()
       expect(garage.setup()).toStrictEqual({ ...named(name) })
     }
     const garage = tuned({})
-    garage.pick({ name: 'Turbo RWD', setup: named('Turbo RWD') })
+    garage.load({ kind: 'ready-made', name: 'Turbo RWD' })
     set(garage, { drivetrain: 'AWD' })
-    expect(garage.state().picked?.name).toBe('Turbo AWD')
+    expect(garage.setup()).toStrictEqual({ ...named('Turbo AWD') })
   })
 })
 
