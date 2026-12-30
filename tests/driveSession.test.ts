@@ -60,7 +60,68 @@ function driveUntil(
 const resistance = (values: Setup, speed: number) =>
   0.5 * AIR_DENSITY * values.dragArea * speed ** 2 + values.rollingResistance * values.mass * G
 
-const wheelPower = (values: Setup) => values.enginePower * (1 - values.drivetrainLoss)
+const rpm = (value: number) => (value * Math.PI) / 30
+
+/** Full-throttle torque in N·m at an engine speed, from the setup's curve. */
+function fullTorque({ torqueCurve, displacement }: Setup, speed: number) {
+  let torque = torqueCurve[0]!.torque
+  for (let i = 1; i < torqueCurve.length; i++) {
+    const [from, to] = [torqueCurve[i - 1]!, torqueCurve[i]!]
+    if (speed <= from.speed) break
+    const along = Math.min(1, (speed - from.speed) / (to.speed - from.speed))
+    torque = from.torque + along * (to.torque - from.torque)
+  }
+  return torque * displacement
+}
+
+/**
+ * 0 to 100 km/h for a point mass with no tyre slip: the pedal comes up over
+ * 0.2 s and the engine follows it, the clutch slips with the engine at the
+ * launch speed until the road speed catches up, and each change up, 100 RPM
+ * short of the limit, coasts for the shift time.
+ */
+function pointMassToHundred(values: Setup) {
+  const h = 0.0005
+  const { wheelRadius: r, engineInertia, idleSpeed, launchSpeed } = values
+  const efficiency = 1 - values.drivetrainLoss
+  const rolling = values.mass + (4 * values.wheelInertia) / r ** 2
+  let [time, speed, throttle, engine, gear, coasting] = [0, 0, 0, idleSpeed, 0, 0]
+  while (speed < HUNDRED) {
+    time += h
+    throttle += ((Math.min(1, time / 0.2) - throttle) * h) / values.throttleResponse
+    const ratio = values.gearRatios[gear]! * values.finalDrive
+    const road = (speed / r) * ratio
+    if (coasting > 0) {
+      coasting -= h
+      speed -= (resistance(values, speed) / rolling) * h
+      continue
+    }
+    if (road >= values.engineSpeedLimit - rpm(100)) {
+      gear += 1
+      coasting = values.shiftTime
+      continue
+    }
+    const braking =
+      (values.engineBraking * values.displacement * Math.max(0, engine - idleSpeed)) /
+      (values.engineSpeedLimit - idleSpeed)
+    const torque = throttle * fullTorque(values, engine) - (1 - throttle) * braking
+    if (gear === 0 && road < engine - 1e-6) {
+      // Slipping: the clutch passes on what the engine doesn't need to reach
+      // or hold its speed.
+      const floor = Math.max(road, idleSpeed + throttle * (launchSpeed - idleSpeed))
+      const clutch = Math.max(0, torque + (engineInertia * (engine - floor)) / h)
+      engine += ((torque - clutch) / engineInertia) * h
+      const force = (clutch * ratio * efficiency) / r
+      speed = Math.max(0, speed + ((force - resistance(values, speed)) / rolling) * h)
+    } else {
+      // Closed: the engine's inertia is felt through the gearing.
+      const mass = rolling + (efficiency * engineInertia * ratio ** 2) / r ** 2
+      speed += (((torque * ratio * efficiency) / r - resistance(values, speed)) / mass) * h
+      engine = (speed / r) * ratio
+    }
+  }
+  return time
+}
 
 async function secondsToHundred(values: Setup) {
   const session = await createDriveSession(values)
@@ -88,18 +149,10 @@ test('at rest each wheel carries its share of the weight and nothing moves', asy
   for (const wheel of rested.wheels) expect(Math.abs(wheel.spinSpeed)).toBeLessThan(1e-5)
 })
 
-test('0 to 100 km/h matches a point mass with the wheels spun up', async () => {
-  // Spinning the wheels up is like extra mass, and the pedal's 0.2 s ramp
-  // costs about half of that time.
-  const mass = setup.mass + (4 * setup.wheelInertia) / setup.wheelRadius ** 2
-  let speed = 0
-  let expected = 0.1
-  const h = 0.001
-  while (speed < HUNDRED) {
-    const force = Math.min(setup.driveForceCap, wheelPower(setup) / speed)
-    speed += ((force - resistance(setup, speed)) / mass) * h
-    expected += h
-  }
+test('0 to 100 km/h matches a point mass with wheels, engine and two shifts', async () => {
+  const expected = pointMassToHundred(setup) // about 12 s
+  expect(expected).toBeGreaterThan(11.5)
+  expect(expected).toBeLessThan(12.5)
 
   // The estimate has no tyre slip, which wastes 1 to 2 % of the wheel power.
   const measured = await secondsToHundred(setup)
@@ -107,30 +160,40 @@ test('0 to 100 km/h matches a point mass with the wheels spun up', async () => {
   expect(measured).toBeLessThan(expected * 1.03)
 })
 
-test('more power shortens 0 to 100 km/h and more mass lengthens it', async () => {
+test('a larger engine shortens 0 to 100 km/h and more mass lengthens it', async () => {
   const stock = await secondsToHundred(setup)
-  expect(await secondsToHundred({ ...setup, enginePower: setup.enginePower * 1.2 })).toBeLessThan(
-    stock,
-  )
+  expect(
+    await secondsToHundred({ ...setup, displacement: setup.displacement * 1.2 }),
+  ).toBeLessThan(stock)
   expect(await secondsToHundred({ ...setup, mass: setup.mass * 1.2 })).toBeGreaterThan(stock)
 })
 
-test('top speed is where wheel power equals drag and rolling losses', async () => {
-  let low = 0
-  let high = 200
+test('top speed is in 5th, where drive power equals drag and rolling losses', async () => {
+  const overall = setup.gearRatios[4]! * setup.finalDrive
+  const engineSpeed = (speed: number) => (speed / setup.wheelRadius) * overall
+  const force = (speed: number) =>
+    (fullTorque(setup, engineSpeed(speed)) * overall * (1 - setup.drivetrainLoss)) /
+    setup.wheelRadius
+  let low = 30
+  let high = 80
   while (high - low > 0.001) {
     const speed = (low + high) / 2
-    if (resistance(setup, speed) * speed < wheelPower(setup)) low = speed
+    if (resistance(setup, speed) < force(speed)) low = speed
     else high = speed
   }
+  expect(low * 3.6).toBeGreaterThan(199)
+  expect(low * 3.6).toBeLessThan(203)
 
   // Three minutes is about 9 km.
   const session = await createDriveSession(setup, longGround)
-  const { forwardSpeed } = drive(session, accelerate, 180)
+  const fastest = drive(session, accelerate, 180)
+  expect(fastest.gear).toBe(5)
   // Tyre slip at top speed loses about 0.5 %, and after three minutes the
   // Sedan is still a few hundredths of a m/s short.
-  expect(forwardSpeed).toBeGreaterThan(low * 0.99)
-  expect(forwardSpeed).toBeLessThan(low)
+  expect(fastest.forwardSpeed).toBeGreaterThan(low * 0.99)
+  expect(fastest.forwardSpeed).toBeLessThan(low)
+  // About 5,800 RPM.
+  expect(Math.abs(fastest.engineSpeed - engineSpeed(low))).toBeLessThan(rpm(60))
 })
 
 test('full braking from 100 km/h stops in 40 to 45 m without locking a wheel', async () => {
@@ -326,8 +389,8 @@ const cruise = (speed: number, held: HeldControls, snapshot: Snapshot) => ({
  * Holds a speed and a left turn until it settles, then measures one second of
  * it. A smaller lock makes a steady corner possible with on or off keys.
  */
-async function steadyCorner(speed: number, lock: number) {
-  const session = await at(speed, { ...setup, maxSteerAngle: degrees(lock) })
+async function steadyCorner(speed: number, lock: number, values: Setup = setup) {
+  const session = await at(speed, { ...values, maxSteerAngle: degrees(lock) })
   let snapshot = session.advance(0, none).current
   const samples: Snapshot[] = []
   for (let i = 0; i < 6 / STEP; i++) {
@@ -419,7 +482,7 @@ test('at low speed the Sedan turns on a radius of wheelbase ÷ tan(steer angle)'
 })
 
 test('in a steady corner sideways acceleration is speed² ÷ radius and loads move across', async () => {
-  const corner = await steadyCorner(15, 6)
+  const corner = await steadyCorner(15, 6, { ...setup, engineBraking: 0 })
   const centripetal = corner.speed ** 2 / corner.radius
   // The turning of the body against the radius of the path.
   expect(Math.abs(corner.speed * corner.yawRate - centripetal)).toBeLessThan(centripetal * 0.01)

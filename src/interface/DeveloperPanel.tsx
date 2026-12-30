@@ -18,13 +18,15 @@ function fixed(value: number, digits: number) {
   return Number(text) === 0 ? (0).toFixed(digits) : text
 }
 
-/** Frame rate, each wheel's load and slip, and the one-minute frame check. */
+/** Frame rate, engine torque, each wheel's load and slip, and the one-minute frame check. */
 export function DeveloperPanel({ readout }: { readout: Readout }) {
-  const { rate, wheels, status, canvas } = useSampled(
+  const { rate, torque, wheels, status, canvas } = useSampled(
     useCallback(() => {
+      const snapshot = readout.snapshot()
       return {
         rate: readout.frameRate(),
-        wheels: readout.snapshot()?.wheels,
+        torque: snapshot?.engineTorque,
+        wheels: snapshot?.wheels,
         ...readout.check(),
       }
     }, [readout]),
@@ -40,6 +42,13 @@ export function DeveloperPanel({ readout }: { readout: Readout }) {
         <h2>Developer panel</h2>
         <span data-testid="rate">{rate === undefined ? '–' : rate.toFixed(0)} FPS</span>
       </div>
+
+      <dl data-testid="torque" className="mt-1.5 rounded bg-white/10 px-2 py-1">
+        <Value
+          label="Engine torque"
+          value={torque === undefined ? '–' : `${fixed(torque, 0)} N·m`}
+        />
+      </dl>
 
       <div className="mt-1.5 grid grid-cols-2 gap-1">
         {WHEELS.map((name, i) => {

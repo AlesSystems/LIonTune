@@ -101,6 +101,8 @@ test('distance markers stand every 100 m from the start line, as far as the Stra
 describe('leaving the Testing ground does a Reset', () => {
   test('off the right side of the Straight', async () => {
     const session = await createDriveSession()
+    // At speed first: from a standstill the circle at full lock stays just on the Straight.
+    driveUntil(session, accelerate, (s) => s.forwardSpeed >= 10)
     const { last, reset } = driveOff(session, right)
     expectAtEdge(last.position.x, -10, -1, last)
     await expectAtStart(reset)
@@ -148,14 +150,15 @@ test('driving from the Straight into the Handling area and back does no Reset', 
   // Slowly enough that the turn back stays on the ground.
   driveUntil(session, { ...none, brake: true }, (s) => s.forwardSpeed < 8)
   driveUntil(session, left, (s) => yaw(s) > -1.6 && yaw(s) < 0)
-  driveUntil(session, none, (s) => s.position.x < 0)
+  // On the pedal: released, engine braking stops the Sedan short of the Straight.
+  driveUntil(session, accelerate, (s) => s.position.x < 0)
 })
 
 test('after leaving, held keys drive on just as in a fresh session', async () => {
   const used = await createDriveSession()
-  driveOff(used, right)
+  driveOff(used, brake)
   const fresh = await createDriveSession()
-  for (let i = 0; i < 3 / STEP; i++) expect(step(used, right)).toEqual(step(fresh, right))
+  for (let i = 0; i < 3 / STEP; i++) expect(step(used, brake)).toEqual(step(fresh, brake))
 })
 
 test('leaving happens at the same place at 30, 60 and 144 frames per second', async () => {
@@ -165,7 +168,7 @@ test('leaving happens at the same place at 30, 60 and 144 frames per second', as
     let frame = session.advance(0, none)
     for (let i = 0; i < 72; i++) {
       for (let j = 0; j < framesPerSecond / 6; j++) {
-        frame = session.advance(1 / framesPerSecond, right)
+        frame = session.advance(1 / framesPerSecond, brake)
       }
       sixths.push(frame.current)
     }
