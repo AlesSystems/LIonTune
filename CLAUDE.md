@@ -4,7 +4,7 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-Phase 1 in progress. A plain box Sedan drives, steers and slides on flat ground with the keyboard: no Testing ground or HUD yet.
+Phase 1 in progress. The Sedan drives, steers and slides on flat ground with the keyboard, seen in the Chase view: no Testing ground, Cockpit view or HUD yet.
 
 ## Commands
 

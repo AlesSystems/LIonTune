@@ -10,11 +10,14 @@ import {
   RepeatWrapping,
   Scene,
   SRGBColorSpace,
-  Vector3,
   WebGLRenderer,
 } from 'three'
 import type { DriveSession, HeldControls } from '../simulation/driveSession'
+import { createChaseView } from './chaseView'
+import { createGroundShadow } from './groundShadow'
+import { createReflections } from './reflections'
 import { createSedan } from './sedan'
+import type { View } from './view'
 
 const SKY = 0x8ec5ee
 const ASPHALT = 0x6e7073
@@ -22,9 +25,6 @@ const GRID_LINE = 0xb4b7bb
 const MAX_PIXEL_RATIO = 2
 const GROUND_SIZE = 4000
 const GRID_SPACING = 5
-/** The camera's place behind and above the Sedan, in m. */
-const CAMERA_DISTANCE = 7
-const CAMERA_HEIGHT = 2.2
 
 /** Asphalt with a line every GRID_SPACING metres each way, so that motion shows. */
 function gridTexture(anisotropy: number): CanvasTexture {
@@ -74,23 +74,12 @@ export function mountScene(
   ground.rotation.x = -Math.PI / 2
   scene.add(ground)
 
-  const sedan = createSedan(wheelRadius)
-  scene.add(sedan.car)
+  const sedan = createSedan(wheelRadius, createReflections(renderer, SKY))
+  const shadow = createGroundShadow()
+  scene.add(sedan.car, shadow.patch)
 
   const camera = new PerspectiveCamera(60, 1, 0.1, 5000)
-  const nose = new Vector3()
-
-  /** Keeps the camera behind the Sedan, level however the body pitches. */
-  function follow() {
-    const { position, quaternion } = sedan.car
-    nose.set(0, 0, 1).applyQuaternion(quaternion).setY(0).normalize()
-    camera.position.copy(position).addScaledVector(nose, -CAMERA_DISTANCE)
-    camera.position.y += CAMERA_HEIGHT
-    camera.lookAt(position.x, position.y + 0.5, position.z)
-    // Moving by whole grid squares looks like endless ground.
-    ground.position.x = Math.round(position.x / GRID_SPACING) * GRID_SPACING
-    ground.position.z = Math.round(position.z / GRID_SPACING) * GRID_SPACING
-  }
+  const view: View = createChaseView(camera)
 
   function resize() {
     const { clientWidth, clientHeight } = canvas
@@ -109,8 +98,14 @@ export function mountScene(
   renderer.setAnimationLoop((time: number) => {
     const elapsed = lastTime === undefined ? 0 : (time - lastTime) / 1000
     lastTime = time
-    sedan.update(session.advance(elapsed, heldControls()))
-    follow()
+    const frame = session.advance(elapsed, heldControls())
+    sedan.update(frame)
+    shadow.update(sedan.car)
+    view.update(sedan.car, frame, elapsed)
+    // Moving by whole grid squares looks like endless ground.
+    const { x, z } = sedan.car.position
+    ground.position.x = Math.round(x / GRID_SPACING) * GRID_SPACING
+    ground.position.z = Math.round(z / GRID_SPACING) * GRID_SPACING
     renderer.render(scene, camera)
   })
 }
