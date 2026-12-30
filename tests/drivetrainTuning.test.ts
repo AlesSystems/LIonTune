@@ -125,7 +125,7 @@ const SPEC: [ControlId, string, string, number, number, number][] = [
 
 describe('the gear and drivetrain controls', () => {
   test('come after the engine’s, turbo’s and ECU’s', () => {
-    expect(controls.slice(7).map((control) => control.id)).toEqual([
+    expect(controls.slice(7, 16).map((control) => control.id)).toEqual([
       ...GEARS,
       'finalDrive',
       'drivetrain',
