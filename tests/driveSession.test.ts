@@ -3,6 +3,7 @@ import {
   createDriveSession,
   STEP,
   stockSetup as setup,
+  testingGround,
   type DriveSession,
   type HeldControls,
   type Setup,
@@ -27,6 +28,12 @@ const reset: HeldControls = { ...none, reset: true }
 const left: HeldControls = { ...none, steerLeft: true }
 const right: HeldControls = { ...none, steerRight: true }
 const degrees = (angle: number) => (angle * Math.PI) / 180
+
+/** The Testing ground with a longer Straight both ways, for long drives. */
+const longGround = {
+  ...testingGround,
+  straight: { ...testingGround.straight, minZ: -1000, maxZ: 20_000 },
+}
 
 /** One step per call, so every step can be looked at. */
 const step = (session: DriveSession, held: HeldControls) => session.advance(STEP, held).current
@@ -117,7 +124,8 @@ test('top speed is where wheel power equals drag and rolling losses', async () =
     else high = speed
   }
 
-  const session = await createDriveSession()
+  // Three minutes is about 9 km.
+  const session = await createDriveSession(setup, longGround)
   const { forwardSpeed } = drive(session, accelerate, 180)
   // Tyre slip at top speed loses about 0.5 %, and after three minutes the
   // Sedan is still a few hundredths of a m/s short.
@@ -225,7 +233,7 @@ describe('the same controls give the same drive', () => {
 })
 
 test('the brake key brakes, stops and then reverses', async () => {
-  const session = await createDriveSession()
+  const session = await createDriveSession(setup, longGround)
   drive(session, accelerate, 3)
   // The drive pedal takes a moment to come up.
   let snapshot = drive(session, brake, 0.25)
@@ -245,7 +253,7 @@ test('the brake key brakes, stops and then reverses', async () => {
 })
 
 test('the accelerate key brakes while reversing, then drives forwards', async () => {
-  const session = await createDriveSession()
+  const session = await createDriveSession(setup, longGround)
   const reversing = drive(session, brake, 4)
   expect(reversing.forwardSpeed).toBeLessThan(-5)
 

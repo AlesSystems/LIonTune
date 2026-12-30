@@ -1,10 +1,12 @@
 /** The one way into the simulation for the scene and the tests. */
 import { createPhysicsWorld, STEP } from './physicsWorld'
 import { stockSetup, type Setup } from './setup'
+import { distanceMarkers, hasLeft, testingGround, type TestingGround } from './testingGround'
 import { createVehicle, type Controls, type VehicleState } from './vehicle'
 
-export { STEP, stockSetup }
-export type { Setup }
+export { distanceMarkers, STEP, stockSetup, testingGround }
+export type { Setup, TestingGround }
+export type { Area } from './testingGround'
 export type { Quaternion, Vector3 } from './vector'
 export type { WheelState } from './vehicle'
 
@@ -49,7 +51,10 @@ const STEER_TRAVEL_TIME = 0.35
 const STOPPED_SPEED = 0.1
 const ROLLING_SPEED = 0.5
 
-export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
+export async function createDriveSession(
+  setup: Readonly<Setup> = stockSetup,
+  ground: Readonly<TestingGround> = testingGround,
+) {
   // Loads Rapier, which the vehicle needs before it can be built.
   ;(await createPhysicsWorld()).free()
   const values = { ...setup }
@@ -82,6 +87,14 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
   })
   let current = snapshot()
   let previous = current
+
+  /** Reset: back to the start, stopped. */
+  function restart() {
+    // A new world, so nothing of the old drive carries over.
+    drive.vehicle.free()
+    drive = start()
+    current = previous = snapshot()
+  }
 
   /**
    * What the keys ask for. The accelerate key drives forwards, or brakes while
@@ -124,13 +137,7 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
   function step(held: HeldControls) {
     const pressedReset = held.reset && !resetHeld
     resetHeld = held.reset
-    if (pressedReset) {
-      // A new world, so nothing of the old drive carries over.
-      drive.vehicle.free()
-      drive = start()
-      current = previous = snapshot()
-      return
-    }
+    if (pressedReset) return restart()
     const target = demand(held)
     const last = drive.controls
     drive.controls = {
@@ -144,6 +151,8 @@ export async function createDriveSession(setup: Readonly<Setup> = stockSetup) {
     drive.steps += 1
     previous = current
     current = snapshot()
+    // Checked every step, so the frame rate doesn't change where it happens.
+    if (hasLeft(ground, current.position.x, current.position.z)) restart()
   }
 
   return {
