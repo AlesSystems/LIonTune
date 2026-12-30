@@ -7,11 +7,13 @@ import {
   allowedValues,
   controls,
   enginePeaks,
+  limitsOf,
   readyMadeSetups,
   stockValues,
   tunedSetup,
   tunedValues,
   type ControlId,
+  type Drivetrain,
   type DriveSession,
   type PeakFigures,
   type ReadyMadeSetup,
@@ -30,19 +32,32 @@ export interface GarageState {
 const same = (a: Readonly<TunedValues>, b: Readonly<TunedValues>) =>
   controls.every(({ id }) => a[id] === b[id])
 
+const controlOf = (id: ControlId) => controls.find((control) => control.id === id)!
+
+/**
+ * One control's new value, in SI units, as near to the one wanted as the other
+ * values allow. It moves no other value, so a gear stops short of its neighbour.
+ */
+function nearest(values: Readonly<TunedValues>, id: ControlId, wanted: number | Drivetrain) {
+  const control = controlOf(id)
+  if (control.kind === 'choice') return { [id]: wanted }
+  const [min, max] = limitsOf(control, values)
+  const given = Number(wanted)
+  const shown = Number.isFinite(given) ? given : control.show(Number(stockValues[control.id]))
+  return { [id]: control.store(Math.min(max, Math.max(min, shown))) }
+}
+
 export function createGarage() {
-  /** The last one picked. It also gives what has no control yet, such as the driven wheels. */
-  let base = readyMadeSetups[0]!
   let drive: DriveSession | undefined
   const listeners = new Set<() => void>()
 
   const stateOf = (values: TunedValues): GarageState => ({
     values,
-    picked: same(values, tunedValues(base.setup)) ? base : undefined,
+    picked: readyMadeSetups.find((choice) => same(values, tunedValues(choice.setup))),
     peaks: enginePeaks(values),
   })
-  let state = stateOf(tunedValues(base.setup))
-  const setup = () => tunedSetup(state.values, base.setup)
+  let state = stateOf(tunedValues(readyMadeSetups[0]!.setup))
+  const setup = () => tunedSetup(state.values)
 
   function show(values: TunedValues) {
     state = stateOf(values)
@@ -69,18 +84,30 @@ export function createGarage() {
         listeners.delete(listener)
       }
     },
-    /** One control's value, as shown, such as litres. */
-    set(id: ControlId, shown: number) {
-      const control = controls.find((control) => control.id === id)!
-      change({ [id]: control.store(Number(shown.toFixed(control.decimals))) })
+    /** One control's value: a number as shown, such as litres, or a choice. */
+    set(id: ControlId, value: number | Drivetrain) {
+      const control = controlOf(id)
+      const rounded =
+        control.kind === 'number' ? Number(Number(value).toFixed(control.decimals)) : value
+      change(nearest(state.values, id, rounded))
     },
     /** Returns these controls to the Stock setup's values. */
     backToStock(ids: readonly ControlId[]) {
-      change(Object.fromEntries(ids.map((id) => [id, stockValues[id]])))
+      const stock: Partial<TunedValues> = Object.fromEntries(ids.map((id) => [id, stockValues[id]]))
+      const wanted = { ...state.values, ...stock }
+      if (same(wanted, allowedValues(wanted))) return change(stock)
+      // A gear whose neighbours are in the way goes only as near as they allow.
+      let values = state.values
+      for (const id of ids) {
+        const control = controlOf(id)
+        const target =
+          control.kind === 'number' ? control.show(Number(stockValues[id])) : stockValues[id]
+        values = { ...values, ...nearest(values, id, target as number | Drivetrain) }
+      }
+      change(values)
     },
     /** Loads a Ready-made setup, which Resets the Sedan. */
     pick(choice: ReadyMadeSetup) {
-      base = choice
       show(tunedValues(choice.setup))
       drive?.changeSetup(setup())
     },

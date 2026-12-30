@@ -5,6 +5,7 @@ import {
   stockSetup,
   stockValues,
   type ControlId,
+  type NumberControl,
 } from '../src/simulation/driveSession'
 import { named } from './driving'
 import { rpm } from './handCalculations'
@@ -18,8 +19,11 @@ const tuned = (changes: Partial<Record<ControlId, number>>) => {
   return garage
 }
 
+const numberControl = (id: ControlId) =>
+  controls.find((control) => control.id === id) as NumberControl
+
 const shown = (garage: Garage, id: ControlId) =>
-  controls.find((control) => control.id === id)!.show(garage.state().values[id])
+  numberControl(id).show(Number(garage.state().values[id]))
 
 /** Each control with the spec's unit, Stock value and limits. */
 const SPEC: [ControlId, string, number, number, number][] = [
@@ -34,11 +38,13 @@ const SPEC: [ControlId, string, number, number, number][] = [
 
 describe('the controls', () => {
   test('are the seven of the engine, turbo and ECU', () => {
-    expect(controls.map((control) => control.id)).toEqual(SPEC.map(([id]) => id))
+    const groups = ['Engine', 'Turbo', 'ECU']
+    const theirs = controls.filter((control) => groups.includes(control.group))
+    expect(theirs.map((control) => control.id)).toEqual(SPEC.map(([id]) => id))
   })
 
   test.each(SPEC)('%s is in %s, stock %d, from %d to %d', (id, unit, stock, min, max) => {
-    const control = controls.find((control) => control.id === id)!
+    const control = numberControl(id)
     expect([control.unit, control.min, control.max]).toEqual([unit, min, max])
     expect(shown(createGarage(), id)).toBeCloseTo(stock, 9)
     expect(shown(tuned({ [id]: min - 1000 }), id)).toBeCloseTo(min, 9)
@@ -64,16 +70,17 @@ describe('the controls', () => {
     expect(shown(tuned({ boostPressure: 0.777 }), 'boostPressure')).toBeCloseTo(0.78, 9)
   })
 
-  test('only Turbo lag is ever inactive, at no boost, and it keeps its value', () => {
+  test('Turbo lag is inactive at no boost and keeps its value, as Torque split without AWD', () => {
     const reasons = (garage: Garage) =>
       controls.flatMap((control) => {
         const reason = control.inactive?.(garage.state().values)
         return reason ? [[control.id, reason]] : []
       })
     const garage = tuned({ turboLag: 1 })
-    expect(reasons(garage)).toEqual([['turboLag', 'Needs boost']])
+    const needsAwd = ['torqueSplit', 'Needs AWD']
+    expect(reasons(garage)).toEqual([['turboLag', 'Needs boost'], needsAwd])
     garage.set('boostPressure', 1)
-    expect(reasons(garage)).toEqual([])
+    expect(reasons(garage)).toEqual([needsAwd])
     garage.set('boostPressure', 0)
     expect(shown(garage, 'turboLag')).toBe(1)
   })
@@ -120,7 +127,6 @@ describe('the Garage model', () => {
     expect(garage.setup()).toStrictEqual({ ...named('Turbo FWD') })
     garage.set('boostPressure', 1.5)
     expect(garage.state().picked).toBeUndefined()
-    // What has no control yet stays as picked.
     expect(garage.setup().drivetrain).toBe('FWD')
   })
 })

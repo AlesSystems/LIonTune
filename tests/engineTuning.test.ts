@@ -8,6 +8,7 @@ import {
   stockSetup,
   testingGround,
   type ControlId,
+  type NumberControl,
   type Setup,
   type Snapshot,
 } from '../src/simulation/driveSession'
@@ -198,12 +199,17 @@ function expectSound(s: Snapshot) {
   expect(1 - 2 * (x * x + z * z)).toBeGreaterThan(0.95)
 }
 
+/** Those of the engine, turbo and ECU. The others have their own tests. */
+const engineControls = controls.filter(
+  (control): control is NumberControl => ['Engine', 'Turbo', 'ECU'].includes(control.group),
+)
+
 const limits = (end: 'min' | 'max') =>
-  Object.fromEntries(controls.map((control) => [control.id, control[end]]))
+  Object.fromEntries(engineControls.map((control) => [control.id, control[end]]))
 
 describe('at the limits the drive stays finite and the Sedan upright', () => {
   test.each<[string, Partial<Record<ControlId, number>>]>([
-    ...controls.flatMap((control): [string, Partial<Record<ControlId, number>>][] => [
+    ...engineControls.flatMap((control): [string, Partial<Record<ControlId, number>>][] => [
       [`${control.id} lowest`, { [control.id]: control.min }],
       [`${control.id} highest`, { [control.id]: control.max }],
     ]),

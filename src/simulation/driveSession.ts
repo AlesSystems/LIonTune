@@ -3,6 +3,8 @@ import {
   allowedValues,
   controls,
   enginePeaks,
+  GEAR_GAP,
+  limitsOf,
   stockValues,
   tunedSetup,
   tunedValues,
@@ -14,8 +16,17 @@ import { distanceMarkers, hasLeft, testingGround, type TestingGround } from './t
 import { createVehicle, type Controls, type VehicleState } from './vehicle'
 
 export { distanceMarkers, readyMadeSetups, STEP, stockSetup, testingGround }
-export { allowedValues, controls, enginePeaks, stockValues, tunedSetup, tunedValues }
-export type { Control, ControlId, Group, TunedValues } from './controls'
+export { allowedValues, controls, enginePeaks, GEAR_GAP, limitsOf, stockValues }
+export { tunedSetup, tunedValues }
+export type {
+  ChoiceControl,
+  Control,
+  ControlId,
+  Group,
+  NumberControl,
+  NumberId,
+  TunedValues,
+} from './controls'
 export type { PeakFigures } from './engine'
 export type { ReadyMadeSetup } from './readyMadeSetups'
 export type { Setup, TestingGround }

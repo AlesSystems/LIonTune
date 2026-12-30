@@ -1,6 +1,13 @@
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import type { Garage } from '../garage/garage'
-import { controls, stockValues, type Control } from '../simulation/driveSession'
+import {
+  controls,
+  limitsOf,
+  stockValues,
+  type ChoiceControl,
+  type Control,
+  type NumberControl,
+} from '../simulation/driveSession'
 import { NumberField } from './NumberField'
 import { PanelButton } from './PanelButton'
 import { Slider } from './Slider'
@@ -56,9 +63,13 @@ export function GaragePanel({ garage }: { garage: Garage }) {
                   </PanelButton>
                 )}
               </div>
-              {group.controls.map((control) => (
-                <Row key={control.id} control={control} garage={garage} />
-              ))}
+              {group.controls.map((control) =>
+                control.kind === 'choice' ? (
+                  <ChoiceRow key={control.id} control={control} garage={garage} />
+                ) : (
+                  <NumberRow key={control.id} control={control} garage={garage} />
+                ),
+              )}
             </div>
           )
         })}
@@ -81,46 +92,86 @@ function Peak({ label, value, unit }: { label: string; value: string; unit: stri
   )
 }
 
-function Row({ control, garage }: { control: Control; garage: Garage }) {
+/** A control's name with its mark and its way back to stock, and `children` after them. */
+function Heading(props: { control: Control; garage: Garage; children?: ReactNode }) {
+  const { control, garage, children } = props
+  const { values } = useSyncExternalStore(garage.subscribe, garage.state)
+  const { id, label } = control
+  const changed = values[id] !== stockValues[id]
+  const disabled = control.inactive?.(values) !== undefined
+
+  return (
+    <div className="flex h-5 items-center gap-1">
+      {/* A dot and bold type, so that the mark shows without its colour. */}
+      <span
+        className={`whitespace-nowrap ${disabled ? 'text-slate-500' : ''} ${changed ? 'font-semibold text-amber-300' : ''}`}
+      >
+        {label}
+        {changed && <span aria-label="changed from stock"> ●</span>}
+      </span>
+      <span className="ml-auto" />
+      {changed && (
+        <PanelButton
+          aria-label={`${label} back to stock`}
+          title="Back to stock"
+          onClick={() => garage.backToStock([id])}
+          className="bg-white/10 px-1.5 !py-0 leading-5"
+        >
+          ↺
+        </PanelButton>
+      )}
+      {children}
+    </div>
+  )
+}
+
+function ChoiceRow({ control, garage }: { control: ChoiceControl; garage: Garage }) {
+  const { values } = useSyncExternalStore(garage.subscribe, garage.state)
+  const { id, label, options } = control
+
+  return (
+    <div className="mt-1">
+      <Heading control={control} garage={garage} />
+      <div role="group" aria-label={label} className="mt-0.5 grid grid-cols-3 gap-1">
+        {options.map((option) => {
+          const active = values[id] === option
+          return (
+            <PanelButton
+              key={option}
+              aria-pressed={active}
+              onClick={() => garage.set(id, option)}
+              // A border and a filled dot, so that the mark shows without its colour.
+              className={`border-2 !py-0 leading-5 ${active ? 'border-white bg-white/25 font-semibold' : 'border-transparent bg-white/10'}`}
+            >
+              <span aria-hidden="true">{active ? '●' : '○'}</span> {option}
+            </PanelButton>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function NumberRow({ control, garage }: { control: NumberControl; garage: Garage }) {
   const { values } = useSyncExternalStore(garage.subscribe, garage.state)
   const { id, label, unit, min, max, step, decimals } = control
-  const value = control.show(values[id])
-  const text = value.toFixed(decimals)
-  const changed = values[id] !== stockValues[id]
+  const text = control.show(values[id]).toFixed(decimals)
   const reason = control.inactive?.(values)
   const disabled = reason !== undefined
 
   return (
     <div className="mt-1">
-      <div className="flex h-5 items-center gap-1">
-        {/* A dot and bold type, so that the mark shows without its colour. */}
-        <span
-          className={`whitespace-nowrap ${disabled ? 'text-slate-500' : ''} ${changed ? 'font-semibold text-amber-300' : ''}`}
-        >
-          {label}
-          {changed && <span aria-label="changed from stock"> ●</span>}
-        </span>
-        <span className="ml-auto" />
-        {changed && (
-          <PanelButton
-            aria-label={`${label} back to stock`}
-            title="Back to stock"
-            onClick={() => garage.backToStock([id])}
-            className="bg-white/10 px-1.5 !py-0 leading-5"
-          >
-            ↺
-          </PanelButton>
-        )}
+      <Heading control={control} garage={garage}>
         <span className={disabled ? 'text-slate-500' : ''}>
           <NumberField
-            label={`${label} in ${unit}`}
+            label={unit ? `${label} in ${unit}` : label}
             text={text}
             disabled={disabled}
             onEnter={(typed) => garage.set(id, typed)}
           />
         </span>
         <span className="w-7 text-slate-300">{unit}</span>
-      </div>
+      </Heading>
       <div className={disabled ? 'opacity-35' : ''}>
         <Slider
           label={label}
@@ -128,7 +179,8 @@ function Row({ control, garage }: { control: Control; garage: Garage }) {
           min={min}
           max={max}
           step={step}
-          valueText={`${text} ${unit}`}
+          stops={limitsOf(control, values)}
+          valueText={unit ? `${text} ${unit}` : text}
           disabled={disabled}
           onChange={(next) => garage.set(id, next)}
         />

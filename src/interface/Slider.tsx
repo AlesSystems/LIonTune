@@ -11,6 +11,8 @@ export interface SliderProps {
   min: number
   max: number
   step: number
+  /** The part of the track the value can be dragged over, if not all of it. */
+  stops?: readonly [number, number]
   /** The value with its unit, for a screen reader. */
   valueText: string
   disabled: boolean
@@ -19,7 +21,9 @@ export interface SliderProps {
 
 export function Slider(props: SliderProps) {
   const { label, value, min, max, step, valueText, disabled, onChange } = props
-  const share = Math.min(1, Math.max(0, (value - min) / (max - min)))
+  const along = (at: number) => Math.min(1, Math.max(0, (at - min) / (max - min)))
+  const share = along(value)
+  const [lowest, highest] = props.stops ?? [min, max]
 
   /** The step nearest to where the pointer is along the track. */
   function follow(event: PointerEvent<HTMLDivElement>) {
@@ -33,8 +37,8 @@ export function Slider(props: SliderProps) {
       role="slider"
       tabIndex={-1}
       aria-label={label}
-      aria-valuemin={min}
-      aria-valuemax={max}
+      aria-valuemin={lowest}
+      aria-valuemax={highest}
       aria-valuenow={value}
       aria-valuetext={valueText}
       aria-disabled={disabled}
@@ -51,8 +55,16 @@ export function Slider(props: SliderProps) {
       }}
       className={`h-4 touch-none py-1.5 ${disabled ? '' : 'cursor-pointer'}`}
     >
-      <div className="relative h-1 rounded bg-white/20">
-        <div className="h-full rounded bg-sky-400" style={{ width: `${share * 100}%` }} />
+      <div className="relative h-1 rounded bg-white/10">
+        {/* Brighter where the value can go. */}
+        <div
+          className="absolute inset-y-0 bg-white/20"
+          style={{ left: `${along(lowest) * 100}%`, right: `${(1 - along(highest)) * 100}%` }}
+        />
+        <div
+          className="relative h-full rounded bg-sky-400"
+          style={{ width: `${share * 100}%` }}
+        />
         <div
           className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white"
           style={{ left: `${share * 100}%` }}

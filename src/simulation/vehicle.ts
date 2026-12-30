@@ -392,8 +392,8 @@ export function createVehicle(initial: Setup) {
   }
 
   /**
-   * A Live adjustment: other values for the same drive. Only the engine, turbo and
-   * ECU are taken up: what the body and the wheels were built from stays.
+   * A Live adjustment: other values for the same drive. What the body and the
+   * wheels were built from stays.
    */
   function adjust(next: Setup) {
     setup = next

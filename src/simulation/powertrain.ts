@@ -77,25 +77,37 @@ export function createPowertrain(initial: Setup) {
   let limit = 0
   let capacity = 0
   let efficiency = 0
+  let toFront = 0
+  /** The front and then the rear, with the share of the torque each gets. */
+  const axles = [0, 1].map(() => ({ share: 0, split: createDifferential(0) }))
+  /**
+   * With a lock, each try of a clutch torque has a search of its own inside it, so
+   * fewer tries are worth it. The engine's inertia alone is the least the excess
+   * can grow with the torque.
+   */
+  let clutchSearch: ReturnType<typeof createNearSearch> | null = null
   function derive() {
     limit = setup.engineSpeedLimit
     capacity = CLUTCH_CAPACITY * peakFigures(setup, turbo.steady).torque
     efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
+    toFront = frontShare(setup)
+    for (const [i, axle] of axles.entries()) {
+      axle.share = i === 0 ? toFront : 1 - toFront
+      // A differential lock only acts on an axle the engine drives.
+      axle.split.adjust(axle.share > 0 ? setup.differentialLock : 0)
+    }
+    if (setup.differentialLock === 0) clutchSearch = null
+    else clutchSearch ??= createNearSearch(STEP / inertia, TOLERANCE)
   }
   derive()
-  const toFront = frontShare(setup)
-  /** The front and then the rear, with the share of the torque each gets. */
-  const axles = [toFront, 1 - toFront].map((share) => ({
-    share,
-    // A differential lock only acts on an axle the engine drives.
-    split: createDifferential(share > 0 ? setup.differentialLock : 0),
-  }))
   const shiftLength = Math.round(setup.shiftTime / STEP)
 
   let gear = 1
   /** Steps left of the change of gear in progress. */
   let shiftSteps = 0
   let shifting = false
+  /** A Live adjustment has changed the gearing or driven wheels during this change of gear. */
+  let regeared = false
   /** The Sedan has been rolling and has not come to a stop since. */
   let rolled = false
   let wasManual = false
@@ -106,13 +118,6 @@ export function createPowertrain(initial: Setup) {
   let limiting = false
   /** The last step's, where the next search starts. */
   let clutchTorque = 0
-  /**
-   * With a lock, each try of a clutch torque has a search of its own inside it, so
-   * fewer tries are worth it. The engine's inertia alone is the least the excess
-   * can grow with the torque.
-   */
-  const clutchSearch =
-    setup.differentialLock > 0 ? createNearSearch(STEP / inertia, TOLERANCE) : null
 
   /** Turns of the engine for each turn of the driven wheels, negative in reverse. */
   const overall = (g: number) =>
@@ -209,6 +214,7 @@ export function createPowertrain(initial: Setup) {
     if (wanted !== gear) {
       gear = wanted
       shiftSteps = shiftLength
+      regeared = false
     }
 
     let throttle = response
@@ -247,7 +253,14 @@ export function createPowertrain(initial: Setup) {
       // So does one past a lowered limit, if the new gear would leave it there too.
       if (handbrakeOpensClutch || (overRevving() && driven * ratio > limit)) freeRev()
       else {
-        engineSpeed += (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
+        let change = (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
+        // New gearing in a shift can leave more to make up than the steps left
+        // allow for. No faster than the clutch could, so the speed doesn't jump.
+        if (regeared) {
+          const most = (STEP * capacity) / inertia
+          change = clamp(change, -most, most)
+        }
+        engineSpeed += change
         engineTorque = 0
       }
       shiftSteps--
@@ -290,16 +303,19 @@ export function createPowertrain(initial: Setup) {
     return { front: front.wheels, rear: rear.wheels }
   }
 
-  /**
-   * Takes other engine, turbo and ECU values, and keeps everything that is moving.
-   * Gears and driven wheels are not taken up yet.
-   */
+  /** What fixes the engine speed that goes with the wheels' speeds. */
+  const gearing = () =>
+    [...setup.gearRatios.map((_, i) => overall(i + 1)), overall(-1), toFront].join()
+
+  /** Takes other values, and keeps everything that is moving. */
   function adjust(next: Setup) {
+    const before = gearing()
     setup = next
     // The turbo first, as what follows from the values counts its boost.
     turbo.adjust(setup)
     derive()
     nextGear.adjust(setup)
+    if (gearing() !== before) regeared = true
   }
 
   const read = (): PowertrainState => ({

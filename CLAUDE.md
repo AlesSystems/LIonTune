@@ -4,7 +4,7 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-Phase 1 is done and checked on the MacBook, and so is Phase 2 (#36): the engine, with an optional turbo, and the five-speed Automatic drive the front wheels, the rear wheels or all four, with an open or locked differential, and M switches to Manual. Phase 3 (#46) is being built in one pull request: the Garage changes the engine, turbo and ECU live, and the other controls, Saved setups and export are still to come.
+Phase 1 is done and checked on the MacBook, and so is Phase 2 (#36): the engine, with an optional turbo, and the five-speed Automatic drive the front wheels, the rear wheels or all four, with an open or locked differential, and M switches to Manual. Phase 3 (#46) is being built in one pull request: the Garage changes the engine, turbo, ECU, gears and drivetrain live, and tyres, brakes, aerodynamics, weight, Saved setups and export are still to come.
 
 G opens the Garage. P opens the Developer panel, which picks one of the five Ready-made setups, and its frame check button runs the one-minute frame check (full-screen Chrome, driving, on the MacBook's own display).
 
