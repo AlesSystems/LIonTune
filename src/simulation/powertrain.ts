@@ -6,7 +6,7 @@
  * a clutch torque worked out from last step's speeds would oscillate. Instead the
  * torque is solved so that both sides of the clutch end the step at one speed.
  */
-import { createAutomatic } from './automatic'
+import { createAutomatic, type Rolling } from './automatic'
 import { createDifferential, type Axle, type AxleStep } from './differential'
 import { allowedShare, boosted, peakTorque, torquePerVolume } from './engine'
 import { ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
@@ -102,7 +102,7 @@ export function createPowertrain(setup: Setup) {
    * fewer tries are worth it. The engine's inertia alone is the least the excess
    * can grow with the torque.
    */
-  const near =
+  const clutchSearch =
     setup.differentialLock > 0 ? createNearSearch(STEP / inertia, TOLERANCE) : null
 
   /** Turns of the engine for each turn of the driven wheels, negative in reverse. */
@@ -110,13 +110,12 @@ export function createPowertrain(setup: Setup) {
     (g < 0 ? -setup.reverseRatio : setup.gearRatios[g - 1]!) * setup.finalDrive
 
   /**
-   * The gear the player's press asks for. A lower one is refused if the fastest
-   * wheel would turn the engine past its limit in it: all four count, as the
-   * handbrake can lock the driven ones.
+   * The gear the player's press asks for. A lower one is refused if it would turn
+   * the engine past its limit at this wheel speed, in rad/s.
    */
-  function shifted(press: number, spins: readonly number[]) {
+  function shifted(press: number, spin: number) {
     if (press > 0) return Math.min(setup.gearRatios.length, gear + 1)
-    const overRevs = gear > 1 && Math.max(0, ...spins) * overall(gear - 1) > limit
+    const overRevs = gear > 1 && spin * overall(gear - 1) > limit
     return press < 0 && gear > 1 && !overRevs ? gear - 1 : gear
   }
 
@@ -125,14 +124,38 @@ export function createPowertrain(setup: Setup) {
     engineSpeed = clamp(engineSpeed + (STEP * engineTorque) / inertia, idle, limit)
   }
 
+  /** The gear wanted now: by the direction of travel, the player or the Automatic. */
+  function chooseGear(
+    controls: PowertrainControls,
+    { driven, spins, road, cornering }: Omit<Rolling, 'fastest'> & { spins: readonly number[] },
+    stopped: boolean,
+  ) {
+    const free = shiftSteps === 0
+    if (controls.reverse) return free ? -1 : gear
+    if (gear < 0) return free ? 1 : gear
+    if (controls.manual) {
+      if (stopped) return 1
+      // By the road speed too, as locked wheels would let an over-revving gear
+      // through. Not by the fastest wheel: a spinning inside one would refuse a gear.
+      // Also during a change of gear, which then starts again for the new one.
+      return shifted(controls.shift, Math.max(driven, road / setup.wheelRadius))
+    }
+    if (!free) return gear
+    const pressed = controls.throttle > 0 && controls.brake === 0
+    const fastest = Math.max(0, ...spins)
+    return nextGear(gear, pressed, { driven, fastest, road, cornering })
+  }
+
   /**
    * Advances one step and returns what each wheel does over it. roadSpeed is the
-   * Sedan's own over the ground, in m/s.
+   * Sedan's own over the ground, in m/s, and cornering its acceleration sideways,
+   * in m/s².
    */
   function step(
     controls: PowertrainControls,
     wheels: Axles,
     roadSpeed: number,
+    cornering: number,
   ): DrivenStep {
     const both = [wheels.front, wheels.rear]
     const spins = both.flatMap(([left, right]) => [left.spinSpeed, right.spinSpeed])
@@ -166,20 +189,7 @@ export function createPowertrain(setup: Setup) {
     if (wasManual && !controls.manual) nextGear = createAutomatic(setup, turbo.steady)
     wasManual = controls.manual
 
-    const free = shiftSteps === 0
-    let wanted = gear
-    if (controls.reverse) {
-      if (free) wanted = -1
-    } else if (gear < 0) {
-      if (free) wanted = 1
-    } else if (controls.manual) {
-      // Also during a change of gear, which then starts again for the new one.
-      wanted = stopped ? 1 : shifted(controls.shift, spins)
-    } else if (free) {
-      const pressed = controls.throttle > 0 && controls.brake === 0
-      const fastest = Math.max(0, ...spins)
-      wanted = nextGear(gear, pressed, { driven, fastest, road: roadSpeed })
-    }
+    const wanted = chooseGear(controls, { driven, spins, road: roadSpeed, cornering }, stopped)
     if (wanted !== gear) {
       gear = wanted
       shiftSteps = shiftLength
@@ -213,12 +223,12 @@ export function createPowertrain(setup: Setup) {
 
     const ratio = overall(gear)
     // The handbrake holds the rear wheels, so the engine lets go of them.
-    const pulledUp = controls.handbrake > 0 && toFront < 1
+    const handbrakeOpensClutch = controls.handbrake > 0 && toFront < 1
     shifting = shiftSteps > 0
     if (shifting) {
       // No drive, while the engine is brought to the new gear's speed. With the
       // handbrake opening the clutch, the engine stays with the pedal instead.
-      if (pulledUp) freeRev()
+      if (handbrakeOpensClutch) freeRev()
       else {
         engineSpeed += (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
         engineTorque = 0
@@ -228,7 +238,7 @@ export function createPowertrain(setup: Setup) {
       return undriven()
     }
 
-    if (pulledUp || driven * ratio > OVER_REV * limit) {
+    if (handbrakeOpensClutch || driven * ratio > OVER_REV * limit) {
       freeRev()
       clutchTorque = 0
       return undriven()
@@ -253,8 +263,8 @@ export function createPowertrain(setup: Setup) {
     const excess = (clutch: number) =>
       ratio * divide(axleTorque(clutch)).spinSpeed - engineAfter(clutch)
 
-    clutchTorque = near
-      ? near.find(excess, clutchTorque, -capacity, most)
+    clutchTorque = clutchSearch
+      ? clutchSearch.find(excess, clutchTorque, -capacity, most)
       : findRoot(excess, clutchTorque, -capacity, most, TOLERANCE)
     // Never below idle: the engine can't stall.
     engineSpeed = clamp(engineAfter(clutchTorque), idle, OVER_REV * limit)

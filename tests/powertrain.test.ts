@@ -547,7 +547,7 @@ test('the engine idles at its idle speed', async () => {
 })
 
 test.each([1, 0.6])('power delivery of %f limits torque in 1st and 2nd', async (powerDelivery) => {
-  const run = record(await open({ ...setup, powerDelivery }), accelerate, 25)
+  const run = record(await open({ ...setup, powerDelivery }), accelerate, 70)
   const share = [powerDelivery, (powerDelivery + 1) / 2, 1, 1, 1]
   const gears = new Set<number>()
   for (let i = Math.round(2 / STEP); i < run.length; i++) {
@@ -559,7 +559,7 @@ test.each([1, 0.6])('power delivery of %f limits torque in 1st and 2nd', async (
       4,
     )
   }
-  expect(gears).toEqual(new Set([1, 2, 3, 4]))
+  expect(gears).toEqual(new Set([1, 2, 3, 4, 5]))
 })
 
 test('very little power delivery changes up out of 1st as soon as the clutch closes', async () => {

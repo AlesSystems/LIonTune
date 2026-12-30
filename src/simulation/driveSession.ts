@@ -99,7 +99,8 @@ export async function createDriveSession(
   let drive = start()
   /** The player's choice, which a Reset keeps. */
   let mode: Mode = 'automatic'
-  const wasHeld = { reset: false, shiftUp: false, shiftDown: false, switchMode: false }
+  /** The press controls held at the last call, as each acts only when it goes down. */
+  const down = new Set<Press>()
   /** Presses still to act on. A call to advance can run no step at all. */
   const pending = new Set<Press>()
   let leftover = 0
@@ -204,8 +205,9 @@ export async function createDriveSession(
     advance(elapsedSeconds: number, held: HeldControls): Frame {
       if (elapsedSeconds > 0 && elapsedSeconds <= LONGEST_GAP) leftover += elapsedSeconds
       for (const press of PRESSES) {
-        if (held[press] && !wasHeld[press]) pending.add(press)
-        wasHeld[press] = held[press]
+        if (held[press] && !down.has(press)) pending.add(press)
+        if (held[press]) down.add(press)
+        else down.delete(press)
       }
       // The margin keeps rounding in the sum from losing a step.
       const steps = Math.floor(leftover / STEP + 1e-6)

@@ -8,38 +8,18 @@ import {
   type DriveSession,
   type HeldControls,
   type Setup,
-  type Snapshot,
 } from '../src/simulation/driveSession'
-
-const none: HeldControls = {
-  accelerate: false,
-  brake: false,
-  steerLeft: false,
-  steerRight: false,
-  handbrake: false,
-  reset: false,
-  shiftUp: false,
-  shiftDown: false,
-  switchMode: false,
-}
-const accelerate: HeldControls = { ...none, accelerate: true }
+import { accelerate, named, none, now, record, step } from './driving'
 
 const longGround = {
   ...testingGround,
   straight: { ...testingGround.straight, minZ: -1000, maxZ: 20_000 },
 }
 
+const drive = (session: DriveSession, held: HeldControls, seconds: number) =>
+  record(session, held, seconds).at(-1)!
+
 const open = (values: Setup = stockSetup) => createDriveSession(values, longGround)
-const now = (session: DriveSession) => session.advance(0, none).current
-const step = (session: DriveSession, held: HeldControls) => session.advance(STEP, held).current
-
-function drive(session: DriveSession, held: HeldControls, seconds: number): Snapshot {
-  let snapshot = now(session)
-  for (let i = 0; i < Math.round(seconds / STEP); i++) snapshot = step(session, held)
-  return snapshot
-}
-
-const named = (name: string) => readyMadeSetups.find((choice) => choice.name === name)!.setup
 
 /** Both drives are the same now and for the next seconds of full throttle. */
 function expectSameDrive(a: DriveSession, b: DriveSession) {

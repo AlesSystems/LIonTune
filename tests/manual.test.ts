@@ -9,20 +9,8 @@ import {
   type Setup,
   type Snapshot,
 } from '../src/simulation/driveSession'
+import { accelerate, named, none, now, record, step } from './driving'
 import { rpm } from './handCalculations'
-
-const none: HeldControls = {
-  accelerate: false,
-  brake: false,
-  steerLeft: false,
-  steerRight: false,
-  handbrake: false,
-  reset: false,
-  shiftUp: false,
-  shiftDown: false,
-  switchMode: false,
-}
-const accelerate: HeldControls = { ...none, accelerate: true }
 
 const longGround = {
   ...testingGround,
@@ -30,12 +18,6 @@ const longGround = {
 }
 
 const open = (values: Setup = setup) => createDriveSession(values, longGround)
-const now = (session: DriveSession) => session.advance(0, none).current
-const step = (session: DriveSession, held: HeldControls) => session.advance(STEP, held).current
-
-/** Holds the keys for a time and returns every snapshot after it. */
-const record = (session: DriveSession, held: HeldControls, seconds: number) =>
-  Array.from({ length: Math.round(seconds / STEP) }, () => step(session, held))
 
 const drive = (session: DriveSession, held: HeldControls, seconds: number) =>
   record(session, held, seconds).at(-1)!
@@ -145,8 +127,8 @@ const inGear = (spinSpeed: number, gear: number) =>
 const fastestWheel = (s: Snapshot) => Math.max(...s.wheels.map((w) => w.spinSpeed))
 
 /** Drives up through the gears to a speed in 3rd. */
-async function inThird(speed: number) {
-  const session = await openManual()
+async function inThird(speed: number, values: Setup = setup) {
+  const session = await openManual(values)
   drive(session, accelerate, 2)
   press(session, 'shiftUp', accelerate)
   drive(session, accelerate, 4)
@@ -175,6 +157,32 @@ test('locked rear wheels do not let an over-revving downshift through', async ()
   for (const wheel of locked.wheels.slice(2)) expect(wheel.spinSpeed).toBe(0)
   expect(inGear(fastestWheel(locked), 2)).toBeGreaterThan(setup.engineSpeedLimit)
   expect(press(session, 'shiftDown', { ...none, handbrake: true }).gear).toBe(3)
+})
+
+test('brakes locking every wheel do not let an over-revving downshift through', async () => {
+  const session = await inThird(30, { ...setup, brakeTorque: 9000 })
+  const locked = drive(session, { ...none, brake: true }, 0.5)
+  for (const wheel of locked.wheels) expect(wheel.spinSpeed).toBeCloseTo(0, 3)
+  expect(inGear(locked.forwardSpeed / setup.wheelRadius, 2)).toBeGreaterThan(setup.engineSpeedLimit)
+  expect(press(session, 'shiftDown', { ...none, brake: true }).gear).toBe(3)
+})
+
+test('a spinning inside wheel does not refuse a downshift that would not over-rev', async () => {
+  const turbo = named('Turbo RWD')
+  const session = await openManual({ ...turbo, maxSteerAngle: (35 * Math.PI) / 180 })
+  let s = now(session)
+  while (s.forwardSpeed < 6) s = step(session, accelerate)
+  press(session, 'shiftUp', accelerate)
+  while (s.forwardSpeed < 10) s = step(session, accelerate)
+  // Turning hard under power, until the inside wheel alone would over-rev 1st.
+  while (inGear(fastestWheel(s), 1) <= setup.engineSpeedLimit) {
+    s = step(session, { ...accelerate, steerLeft: true })
+    expect(s.time).toBeLessThan(10)
+  }
+  expect(inGear((s.wheels[2]!.spinSpeed + s.wheels[3]!.spinSpeed) / 2, 1)).toBeLessThan(
+    setup.engineSpeedLimit,
+  )
+  expect(press(session, 'shiftDown', { ...accelerate, steerLeft: true }).gear).toBe(1)
 })
 
 test('coming to a stop selects 1st, and 2nd can then be picked to pull away in', async () => {

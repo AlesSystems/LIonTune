@@ -316,6 +316,8 @@ export function createVehicle(setup: Setup) {
       controls,
       { front: [frontLeft!, frontRight!], rear: [rearLeft!, rearRight!] },
       groundSpeed(),
+      // How hard the Sedan is cornering: its speed × its rate of turning, in m/s².
+      groundSpeed() * Math.abs(body.angvel().y),
     )
     const outcomes = [...driven.front, ...driven.rear]
 

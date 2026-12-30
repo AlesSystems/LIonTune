@@ -1,29 +1,15 @@
 import { expect, test } from 'vitest'
 import {
   createDriveSession,
-  readyMadeSetups,
   STEP,
   stockSetup,
   testingGround,
-  type DriveSession,
   type HeldControls,
   type Setup,
   type Snapshot,
 } from '../src/simulation/driveSession'
+import { accelerate, named, none, now, record, step } from './driving'
 import { G, resistance, rpm, wheelTorque } from './handCalculations'
-
-const none: HeldControls = {
-  accelerate: false,
-  brake: false,
-  steerLeft: false,
-  steerRight: false,
-  handbrake: false,
-  reset: false,
-  shiftUp: false,
-  shiftDown: false,
-  switchMode: false,
-}
-const accelerate: HeldControls = { ...none, accelerate: true }
 
 /** Room to drive straight or circle in. */
 const field = {
@@ -32,15 +18,6 @@ const field = {
 }
 
 const open = (values: Setup = stockSetup) => createDriveSession(values, field)
-const now = (session: DriveSession) => session.advance(0, none).current
-const step = (session: DriveSession, held: HeldControls) => session.advance(STEP, held).current
-
-/** Holds the keys for a time and returns every snapshot, the first being the one before. */
-function record(session: DriveSession, held: HeldControls, seconds: number): Snapshot[] {
-  const snapshots = [now(session)]
-  for (let i = 0; i < Math.round(seconds / STEP); i++) snapshots.push(step(session, held))
-  return snapshots
-}
 
 /** Each wheel's drive torque, averaged over the steps of a recording. */
 const torques = (values: Setup, run: Snapshot[]) =>
@@ -97,8 +74,6 @@ test.each([
   const total = wheels.reduce((sum, t) => sum + t)
   expect(total / (clutch * gearing)).toBeCloseTo(efficiency, 2)
 })
-
-const named = (name: string) => readyMadeSetups.find((choice) => choice.name === name)!.setup
 
 /** The most the tyres can push from a standstill with a share of the torque on the front, in N. */
 function mostPush(values: Setup, front: number) {
