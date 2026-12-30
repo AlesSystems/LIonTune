@@ -9,9 +9,8 @@ import {
   type Setup,
   type Snapshot,
 } from '../src/simulation/driveSession'
+import { AIR_DENSITY, fullTorque, G, resistance, rpm } from './handCalculations'
 
-const G = 9.80665
-const AIR_DENSITY = 1.225
 const HUNDRED = 100 / 3.6
 
 const none: HeldControls = {
@@ -54,24 +53,6 @@ function driveUntil(
     if (done(snapshot)) return snapshot
   }
   throw new Error('the Sedan never got there')
-}
-
-/** Aerodynamic drag plus rolling resistance on flat ground, in N. */
-const resistance = (values: Setup, speed: number) =>
-  0.5 * AIR_DENSITY * values.dragArea * speed ** 2 + values.rollingResistance * values.mass * G
-
-const rpm = (value: number) => (value * Math.PI) / 30
-
-/** Full-throttle torque in N·m at an engine speed, from the setup's curve. */
-function fullTorque({ torqueCurve, displacement }: Setup, speed: number) {
-  let torque = torqueCurve[0]!.torque
-  for (let i = 1; i < torqueCurve.length; i++) {
-    const [from, to] = [torqueCurve[i - 1]!, torqueCurve[i]!]
-    if (speed <= from.speed) break
-    const along = Math.min(1, (speed - from.speed) / (to.speed - from.speed))
-    torque = from.torque + along * (to.torque - from.torque)
-  }
-  return torque * displacement
 }
 
 /**
@@ -482,6 +463,8 @@ test('at low speed the Sedan turns on a radius of wheelbase ÷ tan(steer angle)'
 })
 
 test('in a steady corner sideways acceleration is speed² ÷ radius and loads move across', async () => {
+  // Tapping the pedal would switch between drive and engine braking, so the
+  // corner would never be steady. Only the sideways forces matter here.
   const corner = await steadyCorner(15, 6, { ...setup, engineBraking: 0 })
   const centripetal = corner.speed ** 2 / corner.radius
   // The turning of the body against the radius of the path.

@@ -42,7 +42,7 @@ export interface Setup {
   /** How long a change of gear takes, with no drive, in s. */
   shiftTime: number
   /**
-   * Share of the engine's torque allowed in 1st, 0 to 1. 2nd gets halfway
+   * Share of the engine's torque allowed in 1st, above 0 and up to 1. 2nd gets halfway
    * between it and all of it, and the other gears all of it.
    */
   powerDelivery: number
@@ -162,7 +162,9 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   wheelInertia: 1.2,
   // Full pedal asks for just under Peak grip, with weight transferred forwards.
   brakeTorque: 4340,
-  brakeFrontShare: 0.71,
+  // In a low gear the engine's inertia holds the rear wheels up under braking, so
+  // less weight moves forwards. The share leaves the front tyres room for that.
+  brakeFrontShare: 0.7,
   // Enough to lock both rear wheels. The clutch is open while it is held, so the
   // engine does not drive against it.
   handbrakeTorque: 6000,

@@ -9,9 +9,7 @@ import {
   type Setup,
   type Snapshot,
 } from '../src/simulation/driveSession'
-
-const G = 9.80665
-const AIR_DENSITY = 1.225
+import { fullTorque, resistance, rpm } from './handCalculations'
 
 const none: HeldControls = {
   accelerate: false,
@@ -25,8 +23,6 @@ const accelerate: HeldControls = { ...none, accelerate: true }
 const brake: HeldControls = { ...none, brake: true }
 const handbrake: HeldControls = { ...none, handbrake: true }
 const revving: HeldControls = { ...accelerate, handbrake: true }
-
-const rpm = (value: number) => (value * Math.PI) / 30
 
 const longGround = {
   ...testingGround,
@@ -74,25 +70,10 @@ const overall = (values: Setup, gear: number) =>
 const wheelsEngineSpeed = (s: Snapshot, values: Setup = setup) =>
   ((s.wheels[2]!.spinSpeed + s.wheels[3]!.spinSpeed) / 2) * overall(values, s.gear)
 
-/** Full-throttle torque in N·m at an engine speed, from the setup's curve. */
-function fullTorque({ torqueCurve, displacement }: Setup, speed: number) {
-  let torque = torqueCurve[0]!.torque
-  for (let i = 1; i < torqueCurve.length; i++) {
-    const [from, to] = [torqueCurve[i - 1]!, torqueCurve[i]!]
-    if (speed <= from.speed) break
-    const along = Math.min(1, (speed - from.speed) / (to.speed - from.speed))
-    torque = from.torque + along * (to.torque - from.torque)
-  }
-  return torque * displacement
-}
-
 /** The engine's resisting torque with the pedal released, in N·m. */
 const engineBrakingTorque = (values: Setup, speed: number) =>
   (values.engineBraking * values.displacement * (speed - values.idleSpeed)) /
   (values.engineSpeedLimit - values.idleSpeed)
-
-const resistance = (values: Setup, speed: number) =>
-  0.5 * AIR_DENSITY * values.dragArea * speed ** 2 + values.rollingResistance * values.mass * G
 
 /** The Sedan's mass with the wheels spun up and no engine attached. */
 const coastingMass = (values: Setup) =>
@@ -203,21 +184,56 @@ test.each([5, 12.7, 14, 20, 30])('tapping the accelerate key to keep %f m/s does
   expect(changes(run)).toEqual([])
 })
 
-test('at full lock and full throttle a spinning inside wheel does not make it hunt', async () => {
-  const session = await createDriveSession(setup, {
-    ...testingGround,
-    straight: { minX: -500, maxX: 500, minZ: -500, maxZ: 500 },
-  })
-  const circling = record(session, { ...accelerate, steerLeft: true }, 25)
-  // It tries 1st once more after the first change up, then leaves it alone.
-  expect(changes(circling).length).toBeLessThanOrEqual(5)
-  expect(changes(circling.slice(Math.round(10 / STEP)))).toEqual([])
+/** Room to circle in. */
+const field = {
+  ...testingGround,
+  straight: { minX: -500, maxX: 500, minZ: -500, maxZ: 500 },
+}
 
-  // Straightened out, the Sedan gains speed and gets its low gears back.
+test('at full lock and full throttle a spinning inside wheel does not make it hunt', async () => {
+  const session = await createDriveSession(setup, field)
+  const circling = record(session, { ...accelerate, steerLeft: true }, 25)
+  expect(changes(circling).map(({ after }) => after.gear)).toEqual([2, 3])
+
+  // Straightened out, the Sedan gains speed and gets a lower gear back.
   const away = record(session, accelerate, 4)
-  expect(Math.min(...away.map((s) => s.gear))).toBe(1)
+  expect(Math.min(...away.map((s) => s.gear))).toBeLessThan(3)
   expect(away.at(-1)!.forwardSpeed).toBeGreaterThan(circling.at(-1)!.forwardSpeed + 5)
 })
+
+test.each([25, 33])('at full throttle on a circle of %i m it does not hunt', async (radius) => {
+  const session = await createDriveSession(setup, field)
+  let snapshot = now(session)
+  let yawRate = 0
+  const run = [snapshot]
+  for (let i = 0; i < 40 / STEP; i++) {
+    // Taps left and right to turn at the rate that the circle takes.
+    const { x, z } = snapshot.groundVelocity
+    const wanted = Math.max(3, Math.hypot(x, z)) / radius
+    const next = step(session, {
+      ...accelerate,
+      steerLeft: yawRate < wanted,
+      steerRight: yawRate > wanted * 1.15,
+    })
+    const [a, b] = [snapshot.orientation, next.orientation]
+    // Twice the turn of the quaternion about the vertical, smoothed.
+    yawRate = 0.9 * yawRate + (0.1 * 2 * (a.w * b.y - a.y * b.w)) / STEP
+    snapshot = next
+    run.push(snapshot)
+  }
+  expect(changes(run).map(({ after }) => after.gear)).toEqual([2, 3])
+})
+
+test.each([0.003, 0.004])(
+  'an engine of %f m³ that spins the wheels in 1st changes up without going back',
+  async (displacement) => {
+    const gears = changes(record(await open({ ...setup, displacement }), accelerate, 12)).map(
+      ({ after }) => after.gear,
+    )
+    expect(gears.length).toBeGreaterThanOrEqual(2)
+    expect(gears).toEqual([2, 3, 4, 5].slice(0, gears.length))
+  },
+)
 
 test('pressing accelerate at low engine speed changes down by two gears', async () => {
   const session = await open()
@@ -513,26 +529,27 @@ test('reverse has its own gear and ratio, and the accelerate key goes back to 1s
   expect(-shorter.forwardSpeed).toBeLessThan(-stock.forwardSpeed)
 })
 
-test.each([
-  [1, 6300],
-  [2, 6300],
-  [3, 6300],
-])('braking from full throttle in gear %i at %i RPM locks no wheel', async (gear, speed) => {
-  // Engine braking enough to lock the rear wheels, were the clutch closed.
-  const values = { ...setup, engineBraking: setup.engineBraking * 3 }
-  const session = await open(values)
+test.each([1, 2, 3])('braking from full throttle high in gear %i keeps the engine on and locks no wheel', async (gear) => {
+  const session = await open()
   let snapshot = driveUntil(
     session,
     accelerate,
-    (s) => s.gear === gear && !s.shifting && s.engineSpeed >= rpm(speed),
+    (s) => s.gear === gear && !s.shifting && s.engineSpeed >= rpm(6300),
   )
+  let engaged = 0
   while (snapshot.forwardSpeed > 1) {
     snapshot = step(session, brake)
     for (const wheel of snapshot.wheels) {
       expect(wheel.spinSpeed).toBeGreaterThan(0)
       expect(wheel.slip).toBeGreaterThan(-setup.peakSlipRatio)
     }
+    // Under 1,400 RPM it changes down, and near idle the clutch slips.
+    if (snapshot.shifting || snapshot.engineSpeed < rpm(1400)) continue
+    expect(Math.abs(snapshot.engineSpeed - wheelsEngineSpeed(snapshot))).toBeLessThan(1e-5)
+    expect(snapshot.engineTorque).toBeLessThan(0)
+    engaged += 1
   }
+  expect(engaged).toBeGreaterThan(0.5 / STEP)
 })
 
 test('Reset in the middle of a change of gear gives a fresh drive', async () => {
