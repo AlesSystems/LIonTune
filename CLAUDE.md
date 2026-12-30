@@ -24,7 +24,7 @@ Needs Node 22 (22.12 or later), 24, or 26 and later.
 - `src/main.tsx`: starts the drive in a full-window canvas and mounts React above it
 - `src/simulation/`: physics. No React, Three.js or browser features. `driveSession.ts` is its only entry for the scene and tests. `powertrain.ts` holds the engine, clutch, gearbox and Torque split, `differential.ts` each driven axle's differential, `rootFinder.ts` the search both use, `automatic.ts` the choice of gear, `engine.ts` the torque curve and Shift points, `turbo.ts` the boost, and `readyMadeSetups.ts` the setups the panel offers
 - `src/input/`: reports which controls the keyboard holds, the view and panel keys and mouse drags
-- `src/scene/`: plain Three.js; its frame loop runs outside React
+- `src/scene/`: plain Three.js; its frame loop runs outside React. `ground/` holds the look of the Testing ground: paint layout, surface shader, marks and textures made in code
 - `src/interface/`: React, for menus and on-screen text
 - `tests/`: Vitest tests, run in Node
 - `public/`: files copied as they are into the build, such as the tab icons
