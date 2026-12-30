@@ -6,9 +6,12 @@ import {
   Scene,
   WebGLRenderer,
 } from 'three'
+import type { Drag } from '../input/mouse'
 import { testingGround, type DriveSession, type HeldControls } from '../simulation/driveSession'
 import { createChaseView } from './chaseView'
+import { createCockpitView } from './cockpitView'
 import { createGroundShadow } from './groundShadow'
+import { createLook } from './look'
 import { createReflections } from './reflections'
 import { createSedan } from './sedan'
 import { ASPHALT, createTestingGround } from './testingGround'
@@ -26,7 +29,8 @@ export function mountScene(
   session: DriveSession,
   wheelRadius: number,
   heldControls: () => HeldControls,
-): void {
+  readDrag: () => Drag,
+) {
   const renderer = new WebGLRenderer({ canvas, antialias: true })
 
   const scene = new Scene()
@@ -43,7 +47,11 @@ export function mountScene(
   scene.add(sedan.car, shadow.patch)
 
   const camera = new PerspectiveCamera(60, 1, 0.1, 5000)
-  const view: View = createChaseView(camera)
+  const chase = createChaseView(camera)
+  const cockpit = createCockpitView(camera)
+  let view: View = chase
+  view.enter()
+  const look = createLook()
 
   function resize() {
     const { clientWidth, clientHeight } = canvas
@@ -65,7 +73,15 @@ export function mountScene(
     const frame = session.advance(elapsed, heldControls())
     sedan.update(frame)
     shadow.update(sedan.car)
-    view.update(sedan.car, frame, elapsed)
+    view.update(sedan.car, frame, elapsed, look.update(readDrag(), view.lookLimits, elapsed))
     renderer.render(scene, camera)
   })
+
+  return {
+    /** Between the Chase view and the Cockpit view. */
+    switchView() {
+      view = view === chase ? cockpit : chase
+      view.enter()
+    },
+  }
 }

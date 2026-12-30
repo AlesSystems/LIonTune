@@ -7,6 +7,7 @@
  * so that it is hollow and can be seen through.
  */
 import { type BufferGeometry, Group, type Material, TorusGeometry } from 'three'
+import { createSedanInterior, createSteeringWheel } from './sedanInterior'
 import { beam, box, merged, mirrored, type Point, quad, smoothed, triangles } from './sedanParts'
 
 export interface BodyMaterials {
@@ -16,6 +17,9 @@ export interface BodyMaterials {
   bright: Material
   headlight: Material
   tailLight: Material
+  cabin: Material
+  seats: Material
+  lining: Material
 }
 
 /** Where the wheels are at rest, which the arches are cut around. */
@@ -189,9 +193,14 @@ export function createSedanBody(materials: BodyMaterials): Group {
   )
   for (const side of [1, -1]) {
     const at = (p: Point): Point => (side === 1 ? p : mirrored(p))
+    // Every pane faces outwards, so that from inside none is drawn and the
+    // road is seen untinted. Mirroring turns a pane over, so the right side
+    // runs the other way round.
+    const pane = (a: Point, b: Point, c: Point, d: Point) =>
+      side === 1 ? quad(at(a), at(b), at(c), at(d)) : quad(at(d), at(c), at(b), at(a))
     glass.push(
-      quad(at(screenFoot), at(middleFoot), at(middleTop), at(screenTop)),
-      quad(at(middleFoot), at(rearFoot), at(rearTop), at(middleTop)),
+      pane(screenFoot, middleFoot, middleTop, screenTop),
+      pane(middleFoot, rearFoot, rearTop, middleTop),
     )
     // The wide rear pillar, from both sides so that it shows from inside.
     const pillar: Point[] = [at(rearFoot), at(tailFoot), at(rearTop)]
@@ -247,9 +256,17 @@ export function createSedanBody(materials: BodyMaterials): Group {
   )
   for (const x of [-0.5, 0.5]) bright.push(box(0.13, 0.06, 0.16, [x, -0.24, TAIL + 0.1]))
 
+  const interior = createSedanInterior()
+  trim.push(...interior.trim)
+  bright.push(...interior.bright)
+
   const body = new Group()
   body.name = 'body'
   body.add(
+    merged('cabin', interior.cabin, materials.cabin),
+    merged('seats', interior.seats, materials.seats),
+    merged('lining', interior.lining, materials.lining),
+    createSteeringWheel(materials.cabin, materials.bright),
     merged('paint', paint, materials.paint),
     merged('trim', trim, materials.trim),
     merged('glass', glass, materials.glass),

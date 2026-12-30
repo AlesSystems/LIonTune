@@ -3,6 +3,13 @@ import type { Frame } from '../simulation/driveSession'
 import { CORNERS, createSedanModel } from './sedanModel'
 
 /**
+ * How far the steering wheel turns for each radian at the front wheels. A road
+ * car has about 14, which is more than a turn each way here and too fast to
+ * read at full lock. 8 gives about 260 degrees.
+ */
+const STEERING_RATIO = 8
+
+/**
  * The Sedan, placed by blending a frame's two snapshots. It moves nothing but
  * the named nodes, whatever hangs from them.
  */
@@ -13,6 +20,7 @@ export function createSedan(wheelRadius: number, reflections: Texture) {
     if (!found) throw new Error(`The Sedan model has no node "${name}"`)
     return found
   }
+  const steeringWheel = node('steering_wheel')
   const wheels = CORNERS.map((corner) => ({
     hub: node(`hub_${corner}`),
     steer: node(`steer_${corner}`),
@@ -36,6 +44,10 @@ export function createSedan(wheelRadius: number, reflections: Texture) {
       steer.rotation.y = lerp(before.steerAngle, after.steerAngle, blend)
       spin.rotation.x = lerp(before.spinAngle, after.spinAngle, blend)
     })
+    // The front wheels' average. Steering left is positive, which to the driver
+    // is anticlockwise: negative about the wheel's forward axis.
+    const front = (wheels[0]!.steer.rotation.y + wheels[1]!.steer.rotation.y) / 2
+    steeringWheel.rotation.z = -front * STEERING_RATIO
   }
 
   return { car, update }

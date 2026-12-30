@@ -50,3 +50,15 @@ export function createKeyboard(): () => HeldControls {
     return held
   }
 }
+
+/**
+ * Calls `press` once for each press of C, which switches the view. It is not
+ * one of the held controls: the drive knows nothing of views.
+ */
+export function onViewKey(target: EventTarget, press: () => void): void {
+  target.addEventListener('keydown', (event) => {
+    const { code, repeat, metaKey, ctrlKey, altKey } = event as KeyboardEvent
+    // Leave browser shortcuts such as Cmd+C alone.
+    if (code === 'KeyC' && !repeat && !metaKey && !ctrlKey && !altKey) press()
+  })
+}
