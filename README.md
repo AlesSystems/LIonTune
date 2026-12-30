@@ -1,5 +1,7 @@
 # LIonTune
 
+<img src="docs/images/logo.jpg" width="600" alt="LIonTune logo: a white lion's head in profile with a red eye, its blue mane and three red streaks sweeping back like a speeding car" />
+
 A physics-based car tuning and driving simulator that runs in the browser.
 
 The idea is a simple loop: **Tune → Drive → Measure → Improve**. Every tuning change must affect the physics, and you must be able to measure the difference.
