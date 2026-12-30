@@ -37,7 +37,7 @@ The most force a tyre can give, shared between braking, driving and cornering. S
 _Avoid_: Friction limit, max traction
 
 **Chase view**:
-The third-person camera that follows behind the Sedan, and the view a drive starts in.
+The third-person camera that follows the Sedan along its direction of travel, and the view a drive starts in. When the player backs up on purpose, it stays behind the Sedan.
 _Avoid_: Follow cam, external camera
 
 **Cockpit view**:
