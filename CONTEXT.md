@@ -48,6 +48,10 @@ _Avoid_: Sequential, stick shift, semi-automatic
 How strongly an axle's two driven wheels are made to turn together, from open to locked.
 _Avoid_: LSD, diff strength
 
+**Power delivery**:
+How much of the engine's torque the ECU allows in the low gears. It is a tuned limit and never reacts to wheel slip.
+_Avoid_: Throttle map, pedal map, traction control
+
 **Peak grip**:
 The most force a tyre can give, shared between braking, driving and cornering. Sliding past it gives less force, not more.
 _Avoid_: Friction limit, max traction
