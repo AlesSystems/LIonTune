@@ -4,7 +4,26 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-No application code yet. Next up is Phase 1. Update this section and add the real install, dev, test and build commands here when the app is scaffolded.
+Phase 1 in progress. The app is scaffolded and shows an empty daylight scene; there is no car or driving yet.
+
+## Commands
+
+Needs Node 22 (22.12 or later), 24, or 26 and later.
+
+- `npm install`: install dependencies
+- `npm run dev`: start the dev server
+- `npm run typecheck`: type check the app, then the simulation without browser types
+- `npm test`: run the tests once
+- `npm run build`: type check and build into `dist/`
+- `npm run preview`: serve the production build
+
+## Structure
+
+- `src/main.tsx`: mounts the scene into a full-window canvas and React above it
+- `src/simulation/`: physics. No React, Three.js or browser features
+- `src/scene/`: plain Three.js; its frame loop runs outside React
+- `src/interface/`: React, for menus and on-screen text
+- `tests/`: Vitest tests, run in Node
 
 ## First version
 
