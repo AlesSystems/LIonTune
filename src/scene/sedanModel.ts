@@ -1,14 +1,13 @@
 /**
  * The Sedan's shape, as the node layout that sedan.ts drives:
  *
- *   car > body
+ *   car > body > steering_wheel
  *   car > hub_* > steer_* > camber_* > caliper_*, spin_* > tyre_*, rim_*
  *
  * A model file with the same node names could take its place.
  */
 import {
   Color,
-  DoubleSide,
   Group,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
@@ -52,11 +51,14 @@ export function createSedanModel(wheelRadius: number, reflections: Texture): Gro
       transparent: true,
       opacity: 0.6,
       depthWrite: false,
-      side: DoubleSide,
     }),
     bright: shiny(0xc9ced6, 0.9, 0.25),
     headlight: lamp(0xe8eef5, 0.35),
     tailLight: lamp(0xa30d12, 0.45),
+    cabin: matt(0x565b66),
+    seats: matt(0x75604e),
+    // Faces down, where little light reaches, so it glows a little.
+    lining: new MeshStandardMaterial({ color: 0xa9a8a4, emissive: 0x24211e, roughness: 0.85 }),
   })
 
   const car = new Group()
