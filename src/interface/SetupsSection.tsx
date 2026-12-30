@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Garage, GarageState, SetupName } from '../garage/garage'
+import { fileName } from '../garage/setupFile'
 import { readyMadeSetups } from '../simulation/driveSession'
 import { PanelButton } from './PanelButton'
 
@@ -60,7 +61,7 @@ export function SetupsSection({ garage }: { garage: Garage }) {
       {notices.length > 0 && (
         <div
           role="status"
-          className="mt-1 flex max-h-28 min-h-0 items-start gap-1 overflow-y-auto rounded bg-white/10 px-2 py-1"
+          className="mt-1 flex max-h-36 min-h-0 items-start gap-1 overflow-y-auto rounded bg-white/10 px-2 py-1"
         >
           <div className="min-w-0 flex-1 wrap-anywhere">
             {notices.map((notice) => (
@@ -76,7 +77,12 @@ export function SetupsSection({ garage }: { garage: Garage }) {
       {question ? (
         <Asked garage={garage} state={state} done={() => setListOpen(false)} />
       ) : (
-        listOpen && <List garage={garage} state={state} done={() => setListOpen(false)} />
+        listOpen && (
+          <>
+            <List garage={garage} state={state} done={() => setListOpen(false)} />
+            <Backup garage={garage} state={state} />
+          </>
+        )
       )}
     </div>
   )
@@ -139,6 +145,58 @@ function List({ garage, state, done }: { garage: Garage; state: GarageState; don
       {state.saved.map((name) => row({ kind: 'saved', name }))}
       {state.saved.length === 0 && <li className="px-2 text-slate-400">None yet</li>}
     </ul>
+  )
+}
+
+/** Saves a text as a file, without sending it anywhere. */
+function download(name: string, text: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  link.download = name
+  link.click()
+  // Not at once, as the download may not have started to read it.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+
+/** Export and import, under the list they copy from and add to. */
+function Backup({ garage, state }: { garage: Garage; state: GarageState }) {
+  const { canSave, saved } = state
+  const picker = useRef<HTMLInputElement>(null)
+  const reasons = [
+    saved.length === 0 && 'Export needs a Saved setup.',
+    !canSave && 'Import needs Setups to be kept.',
+  ].filter(Boolean)
+
+  return (
+    <div className="mt-1 shrink-0">
+      <div className="flex gap-1">
+        <Choice
+          disabled={saved.length === 0}
+          onClick={async () => {
+            const text = await garage.exportSetups()
+            if (text !== undefined) download(fileName(new Date()), text)
+          }}
+        >
+          Export to file
+        </Choice>
+        <Choice disabled={!canSave} onClick={() => picker.current?.click()}>
+          Import from file…
+        </Choice>
+      </div>
+      {reasons.length > 0 && <p className="mt-0.5 text-slate-400">{reasons.join(' ')}</p>}
+      <input
+        ref={picker}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          // Emptied, so that choosing the same file again is a change too.
+          event.target.value = ''
+          if (file) void garage.importFile(file)
+        }}
+      />
+    </div>
   )
 }
 

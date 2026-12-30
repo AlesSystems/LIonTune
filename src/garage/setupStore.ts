@@ -15,6 +15,8 @@ export interface SetupStore {
   read(): Promise<StoredData>
   /** Stores a new record. False, with nothing changed, if the key is taken. */
   add(key: string, record: unknown): Promise<boolean>
+  /** Stores new records, all or none. False, with nothing changed, if a key is taken. */
+  addAll(records: [key: string, record: unknown][]): Promise<boolean>
   /** Stores a record, replacing the one under the key. */
   replace(key: string, record: unknown): Promise<void>
   remove(key: string): Promise<void>
@@ -35,6 +37,11 @@ export function createMemoryStore() {
     async add(key: string, record: unknown) {
       if (saved.has(key)) return false
       saved.set(key, structuredClone(record))
+      return true
+    },
+    async addAll(records: [string, unknown][]) {
+      if (records.some(([key]) => saved.has(key))) return false
+      for (const [key, record] of records) saved.set(key, structuredClone(record))
       return true
     },
     async replace(key: string, record: unknown) {

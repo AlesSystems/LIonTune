@@ -44,7 +44,7 @@ const records = async (store: SetupStore) => Object.fromEntries((await store.rea
 function faulty(store: Store = createMemoryStore()) {
   const fault: { on?: keyof SetupStore; how?: 'refuse' | 'hang' } = {}
   const wrapped = Object.fromEntries(
-    (['read', 'add', 'replace', 'remove', 'writeCurrent', 'setAside'] as const).map((method) => [
+    (['read', 'add', 'addAll', 'replace', 'remove', 'writeCurrent', 'setAside'] as const).map((method) => [
       method,
       (...given: [string, unknown]) => {
         if (fault.on === method) {

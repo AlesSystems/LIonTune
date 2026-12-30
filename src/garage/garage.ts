@@ -20,6 +20,14 @@ import {
   type PeakFigures,
   type TunedValues,
 } from '../simulation/driveSession'
+import {
+  fileText,
+  importNotices,
+  MAX_FILE_SIZE,
+  planImport,
+  readFileText,
+  type Addition,
+} from './setupFile'
 import type { SetupStore, StoredData } from './setupStore'
 import {
   checkFormat,
@@ -103,6 +111,9 @@ function nearest(values: Readonly<TunedValues>, id: ControlId, wanted: number | 
   return { [id]: control.store(Math.min(max, Math.max(min, shown))) }
 }
 
+const byName = (setups: Iterable<SavedSetup>) =>
+  [...setups].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+
 const readyMade = (name: string) => readyMadeSetups.find((choice) => choice.name === name)
 
 /** Without a store the Garage works, and no Setup can be saved. */
@@ -136,9 +147,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
     peaks: state?.values === values ? state.peaks : enginePeaks(values),
     loaded: loaded && { kind: loaded.kind, name: loaded.name },
     unsaved: unsaved(),
-    saved: [...saved.values()]
-      .map(({ name }) => name)
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    saved: byName(saved.values()).map(({ name }) => name),
     question,
     problem,
     restoring,
@@ -157,10 +166,10 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
   }
 
   /** Fails if the store takes too long, so that nothing waits on it for ever. */
-  function inTime<T>(answer: Promise<T>): Promise<T> {
+  function inTime<T>(answer: Promise<T>, within = giveUpAfter): Promise<T> {
     let timer: ReturnType<typeof setTimeout>
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('No answer')), giveUpAfter)
+      timer = setTimeout(() => reject(new Error('No answer')), within)
     })
     return Promise.race([answer, late]).finally(() => clearTimeout(timer))
   }
@@ -323,6 +332,82 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
   /** Nothing is loaded, saved or asked while the store is being read or written. */
   const waiting = () => restoring || busy
 
+  function tell(next: string[]) {
+    notices = next
+    publish()
+  }
+
+  const notImported = (reason: string) => tell([`Nothing was imported. ${reason}`])
+
+  /** Every name a file's setup can't take as it is, with the values held under it. */
+  function namesTaken(records: StoredData['saved']) {
+    const taken = new Map<string, TunedValues | undefined>(records.map(([key]) => [key, undefined]))
+    for (const [key, { values }] of saved) taken.set(key, values)
+    for (const { name, setup } of readyMadeSetups) taken.set(nameKey(name), tunedValues(setup))
+    return taken
+  }
+
+  /**
+   * Adds these setups to the store, all or none. It never replaces one, and never
+   * says more was done than the store then shows.
+   */
+  async function addSetups(store: SetupStore, setups: Parameters<typeof planImport>[0]) {
+    // Thousands of setups may take longer than one.
+    const soon = <T>(answer: Promise<T>) => inTime(answer, giveUpAfter * 5)
+    let additions: Addition[] = []
+    let skipped = 0
+    const done = (unreadable: string[] = []) => {
+      for (const { key, name, values } of additions) saved.set(key, { name, values, notices: [] })
+      tell([...importNotices(additions, skipped), ...unreadable])
+    }
+    const refused = () => notImported('The browser didn’t store the setups.')
+    // Again if another tab takes one of the names in between.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let data: StoredData
+      try {
+        data = await soon(store.read())
+      } catch {
+        return notImported('The browser’s storage couldn’t be read.')
+      }
+      const unreadable = list(data.saved)
+      ;({ additions, skipped } = planImport(setups, namesTaken(data.saved)))
+      const records = additions.map(
+        ({ key, name, values }): [string, unknown] => [key, toStored(name, values)],
+      )
+      try {
+        if (records.length === 0 || (await soon(store.addAll(records)))) return done(unreadable)
+      } catch {
+        // A store that was too slow may still have done it, so look.
+        try {
+          const now = new Map((await soon(store.read())).saved)
+          const all = records.every(
+            ([key, record]) => JSON.stringify(now.get(key)) === JSON.stringify(record),
+          )
+          return all ? done(unreadable) : refused()
+        } catch {
+          return tell([
+            'The browser stopped answering, so the setups may not have been imported. Load shows what is kept.',
+          ])
+        }
+      }
+    }
+    refused()
+  }
+
+  /** Adds a file's setups to the Saved setups. The car and what is loaded stay. */
+  async function importSetups(text: string) {
+    if (waiting() || !kept) return
+    const read = readFileText(text)
+    if (!read.ok) return notImported(read.reason)
+    busy = true
+    try {
+      await addSetups(kept, read.setups)
+    } finally {
+      busy = false
+      publish()
+    }
+  }
+
   return {
     /** A new object after each change, and the same one until then. */
     state: () => state!,
@@ -362,6 +447,34 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
       } catch {
         // The list stays as it was last read.
       }
+    },
+    importSetups,
+    /** Imports a file the player chose, without reading one that is far too large. */
+    async importFile(file: { size: number; text(): Promise<string> }) {
+      if (waiting() || !kept) return
+      if (file.size > MAX_FILE_SIZE) {
+        return notImported('The file is too large to hold LIonTune setups (over 10 MB).')
+      }
+      let text: string
+      try {
+        text = await file.text()
+      } catch {
+        return notImported('The file couldn’t be opened.')
+      }
+      await importSetups(text)
+    },
+    /** The text of a file with every Saved setup, or nothing if there is none. */
+    async exportSetups() {
+      if (waiting() || !kept) return
+      try {
+        // As another tab may have saved or deleted some.
+        const unreadable = list((await inTime(kept.read())).saved)
+        if (unreadable.length > 0) notices = [...unreadable, 'The exported file leaves out what can’t be read.']
+        publish()
+      } catch {
+        // The list as it was last read.
+      }
+      if (saved.size > 0) return fileText(byName(saved.values()))
     },
     /** Once the current Setup's last write has ended. */
     stored: async () => writing,

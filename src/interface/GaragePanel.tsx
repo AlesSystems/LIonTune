@@ -100,6 +100,9 @@ function Peak({ label, value, unit }: { label: string; value: string; unit: stri
   )
 }
 
+/** A control's name for a screen reader, with the group: two are called “Front share”. */
+const nameOf = ({ group, label }: Control) => `${group}: ${label}`
+
 /** A control's name with its mark and its way back to stock, and `children` after them. */
 function Heading(props: { control: Control; garage: Garage; children?: ReactNode }) {
   const { control, garage, children } = props
@@ -120,7 +123,7 @@ function Heading(props: { control: Control; garage: Garage; children?: ReactNode
       <span className="ml-auto" />
       {changed && (
         <PanelButton
-          aria-label={`${label} back to stock`}
+          aria-label={`${nameOf(control)} back to stock`}
           title="Back to stock"
           onClick={() => garage.backToStock([id])}
           className="bg-white/10 px-1.5 !py-0 leading-5"
@@ -135,12 +138,12 @@ function Heading(props: { control: Control; garage: Garage; children?: ReactNode
 
 function ChoiceRow({ control, garage }: { control: ChoiceControl; garage: Garage }) {
   const { values } = useSyncExternalStore(garage.subscribe, garage.state)
-  const { id, label, options } = control
+  const { id, options } = control
 
   return (
     <div className="mt-1">
       <Heading control={control} garage={garage} />
-      <div role="group" aria-label={label} className="mt-0.5 grid grid-cols-3 gap-1">
+      <div role="group" aria-label={nameOf(control)} className="mt-0.5 grid grid-cols-3 gap-1">
         {options.map((option) => {
           const active = values[id] === option
           return (
@@ -162,7 +165,7 @@ function ChoiceRow({ control, garage }: { control: ChoiceControl; garage: Garage
 
 function NumberRow({ control, garage }: { control: NumberControl; garage: Garage }) {
   const { values } = useSyncExternalStore(garage.subscribe, garage.state)
-  const { id, label, unit, min, max, step, decimals } = control
+  const { id, unit, min, max, step, decimals } = control
   const text = control.show(values[id]).toFixed(decimals)
   const reason = control.inactive?.(values)
   const disabled = reason !== undefined
@@ -172,7 +175,7 @@ function NumberRow({ control, garage }: { control: NumberControl; garage: Garage
       <Heading control={control} garage={garage}>
         <span className={disabled ? 'text-slate-500' : ''}>
           <NumberField
-            label={unit ? `${label} in ${unit}` : label}
+            label={unit ? `${nameOf(control)} in ${unit}` : nameOf(control)}
             text={text}
             disabled={disabled}
             onEnter={(typed) => garage.set(id, typed)}
@@ -182,7 +185,7 @@ function NumberRow({ control, garage }: { control: NumberControl; garage: Garage
       </Heading>
       <div className={disabled ? 'opacity-35' : ''}>
         <Slider
-          label={label}
+          label={nameOf(control)}
           value={Number(text)}
           min={min}
           max={max}

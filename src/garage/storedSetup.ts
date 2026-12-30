@@ -35,7 +35,11 @@ export type Reading<T> = ({ ok: true } & T) | Refusal
 
 const characters = new Intl.Segmenter()
 /** An emoji or a letter with its accent is one character. */
-const lengthOf = (name: string) => [...characters.segment(name)].length
+const charactersOf = (name: string) => Array.from(characters.segment(name), (part) => part.segment)
+
+/** At most this many of a name's characters. */
+export const shorten = (name: string, length: number) =>
+  charactersOf(name).slice(0, length).join('')
 
 /** A name as it is kept: without spaces at the ends, and each accent written one way. */
 export const tidyName = (name: string) => name.trim().normalize('NFC')
@@ -43,12 +47,21 @@ export const tidyName = (name: string) => name.trim().normalize('NFC')
 /** Two names with the same key are the same name, whatever their capitals. */
 export const nameKey = (name: string) => tidyName(name).toLowerCase()
 
-/** Why a Saved setup can't have this name, apart from another one having it. */
-export function nameProblem(name: string): string | undefined {
+/** Why this can't be a setup's name, whoever else has it. */
+export function nameShapeProblem(name: string): string | undefined {
   const tidy = tidyName(name)
   if (!tidy) return 'Type a name.'
   if (/\p{Cc}/u.test(tidy)) return 'A name is one line of text.'
-  if (lengthOf(tidy) > NAME_LENGTH) return `A name has at most ${NAME_LENGTH} characters.`
+  if (charactersOf(tidy).length > NAME_LENGTH) {
+    return `A name has at most ${NAME_LENGTH} characters.`
+  }
+}
+
+/** Why a Saved setup can't have this name, apart from another one having it. */
+export function nameProblem(name: string): string | undefined {
+  const problem = nameShapeProblem(name)
+  if (problem) return problem
+  const tidy = tidyName(name)
   const taken = readyMadeSetups.find((choice) => nameKey(choice.name) === nameKey(tidy))
   if (taken) return `“${taken.name}” is a Ready-made setup’s name.`
 }
@@ -97,12 +110,13 @@ export const toStored = (name: string, values: Readonly<TunedValues>): StoredSet
 /** A stored Saved setup, from the browser or a file. */
 export function readStoredSetup(
   data: unknown,
+  problemWith = nameProblem,
 ): Reading<{ name: string; values: TunedValues; corrections: Corrections }> {
   const checked = checkFormat(data)
   if (!checked.ok) return checked
   const { name, values } = checked.data
   if (typeof name !== 'string') return DAMAGED
-  const problem = nameProblem(name)
+  const problem = problemWith(name)
   if (problem) return { ok: false, reason: problem }
   const read = readValues(values)
   if (!read.ok) return read

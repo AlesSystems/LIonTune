@@ -17,7 +17,7 @@ const KEYS: Record<string, keyof HeldControls> = {
 }
 
 /** Input types that are dragged or pressed rather than typed into. */
-const UNTYPED = ['button', 'checkbox', 'radio', 'range']
+const UNTYPED = ['button', 'checkbox', 'file', 'radio', 'range']
 
 /**
  * A text or number field. While one has the focus the driving, view and panel
@@ -62,6 +62,11 @@ export function createKeyboard(target: EventTarget = window): () => HeldControls
   target.addEventListener('keyup', (event) => down.delete((event as KeyboardEvent).code))
   // Releases that happen while another window has focus are never reported.
   target.addEventListener('blur', forget)
+  // The system's file dialog takes the releases of keys held as it opens.
+  target.addEventListener('click', (event) => {
+    const element = event.target as { tagName?: string; type?: string } | null
+    if (element?.tagName === 'INPUT' && element.type === 'file') forget()
+  })
   // Typing starts: keys still held count as released.
   target.addEventListener('focusin', (event) => {
     if (isField(event.target)) forget()

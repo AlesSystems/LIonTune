@@ -28,12 +28,32 @@ export function createIndexedDbStore(): SetupStore {
   /** One transaction, done only when the browser has committed it. */
   async function run<T>(name: string, mode: IDBTransactionMode, work: (store: IDBObjectStore) => T) {
     const transaction = (await open()).transaction(name, mode)
-    const result = work(transaction.objectStore(name))
-    await new Promise<void>((resolve, reject) => {
+    const done = new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve()
       transaction.onabort = () => reject(transaction.error)
     })
+    let result: T
+    try {
+      result = work(transaction.objectStore(name))
+    } catch (error) {
+      // Or what was asked before it failed would still be stored.
+      done.catch(() => {})
+      transaction.abort()
+      throw error
+    }
+    await done
     return result
+  }
+
+  /** False if a key is taken, which undoes the whole transaction. */
+  async function added(work: (store: IDBObjectStore) => void) {
+    try {
+      await run(SAVED, 'readwrite', work)
+      return true
+    } catch (error) {
+      if ((error as DOMException | null)?.name === 'ConstraintError') return false
+      throw error
+    }
   }
 
   return {
@@ -48,15 +68,9 @@ export function createIndexedDbStore(): SetupStore {
         current: current.result,
       }
     },
-    async add(key, record) {
-      try {
-        await run(SAVED, 'readwrite', (store) => store.add(record, key))
-        return true
-      } catch (error) {
-        if ((error as DOMException | null)?.name === 'ConstraintError') return false
-        throw error
-      }
-    },
+    add: (key, record) => added((store) => store.add(record, key)),
+    addAll: (records) =>
+      added((store) => records.forEach(([key, record]) => store.add(record, key))),
     async replace(key, record) {
       await run(SAVED, 'readwrite', (store) => store.put(record, key))
     },

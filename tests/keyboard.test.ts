@@ -108,3 +108,13 @@ test('only text and number fields take the keys', () => {
   target.dispatchEvent(from({ tagName: 'INPUT', type: 'range' }, 'keydown', 'KeyA'))
   expect([read().accelerate, read().steerLeft]).toEqual([true, true])
 })
+
+test('keys held when the file dialog opens count as released', () => {
+  const target = new EventTarget()
+  const read = createKeyboard(target)
+  target.dispatchEvent(key('keydown', 'KeyW'))
+  target.dispatchEvent(from({ tagName: 'BUTTON' }, 'click'))
+  expect(read().accelerate).toBe(true)
+  target.dispatchEvent(from({ tagName: 'INPUT', type: 'file' }, 'click'))
+  expect(read().accelerate).toBe(false)
+})
