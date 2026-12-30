@@ -52,6 +52,18 @@ _Avoid_: LSD, diff strength
 How much of the engine's torque the ECU allows in the low gears. It is a tuned limit and never reacts to wheel slip.
 _Avoid_: Throttle map, pedal map, traction control
 
+**Turbo lag**:
+How late boost arrives. More of it means boost takes longer to build and needs higher RPM.
+_Avoid_: Spool time, boost threshold
+
+**Torque split**:
+The tuned share of drive torque sent to the front and rear axles in all-wheel drive.
+_Avoid_: Centre differential, power split
+
+**Shift point**:
+The RPM at which the Automatic changes up, because the next gear would pull harder. It follows from the current tune and is not a tuning value.
+_Avoid_: Redline, shift RPM
+
 **Peak grip**:
 The most force a tyre can give, shared between braking, driving and cornering. Sliding past it gives less force, not more.
 _Avoid_: Friction limit, max traction
