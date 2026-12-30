@@ -19,7 +19,17 @@ import {
   type Snapshot,
   type TunedValues,
 } from '../src/simulation/driveSession'
-import { accelerate, gearChanges, named, none, now, record, step } from './driving'
+import {
+  accelerate,
+  driveUntil,
+  gearChanges,
+  largestJump,
+  named,
+  none,
+  now,
+  record,
+  step,
+} from './driving'
 import { rpm, wheelTorque } from './handCalculations'
 
 /** Room to drive straight or circle in. */
@@ -55,18 +65,6 @@ async function open(changes: Changes = {}, fixed: Partial<Setup> = {}) {
   return { garage, session, adjust }
 }
 
-const driveUntil = (
-  session: DriveSession,
-  held: HeldControls,
-  done: (snapshot: Snapshot) => boolean,
-) => {
-  for (let i = 0; i < 60 / STEP; i++) {
-    const snapshot = step(session, held)
-    if (done(snapshot)) return snapshot
-  }
-  throw new Error('the Sedan never got there')
-}
-
 /** In Manual, at full throttle up to a speed in 1st and 2nd, then into `gear`. */
 function manualIn(session: DriveSession, gear: number, speed: number) {
   step(session, { ...none, switchMode: true })
@@ -81,10 +79,6 @@ function manualIn(session: DriveSession, gear: number, speed: number) {
 /** The engine speed that goes with the rear wheels' speed in a gear, in rad/s. */
 const withRearWheels = (s: Snapshot, ratio: number) =>
   ((s.wheels[2]!.spinSpeed + s.wheels[3]!.spinSpeed) / 2) * ratio
-
-/** How far the engine speed ever moves in one step, in rad/s. */
-const largestJump = (run: Snapshot[]) =>
-  Math.max(...run.slice(1).map((s, i) => Math.abs(s.engineSpeed - run[i]!.engineSpeed)))
 
 /**
  * The most a slipping clutch can move the stock engine in a step: its capacity,

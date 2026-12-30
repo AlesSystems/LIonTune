@@ -139,6 +139,12 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
   let notices: string[] = []
   /** Saving or deleting. Other questions wait. */
   let busy = false
+  /** How often Setups have been saved, deleted or imported. */
+  let changes = 0
+  const changed = () => {
+    changes++
+    busy = false
+  }
 
   const unsaved = () => !loaded || !same(values, loaded.values)
 
@@ -261,6 +267,17 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
     return [`${count} be read and ${listed} listed. Nothing has been deleted.${reason}`]
   }
 
+  /**
+   * Reads the Saved setups from the store again, as another tab may have changed
+   * them. A read that a save or delete here has overtaken is dropped: it would
+   * put the outdated list back. Gives which records can't be read.
+   */
+  async function readAgain() {
+    const before = changes
+    const { saved: records } = await inTime(kept!.read())
+    return busy || changes !== before ? [] : list(records)
+  }
+
   /** Brings back the current Setup from its record. */
   async function restoreCurrent(record: unknown) {
     if (record === undefined) return []
@@ -304,7 +321,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
         if (other) question = { kind: 'overwrite', name, then: thenOf(question) }
         problem = other
           ? undefined
-          : 'A setup that can’t be read is kept under that name. Choose another.'
+          : 'A Setup that can’t be read is kept under that name. Choose another.'
         return false
       }
       saved.set(key, { name, values: written, notices: [] })
@@ -316,7 +333,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
       problem = `“${name}” wasn’t saved: the browser didn’t store it.`
       return false
     } finally {
-      busy = false
+      changed()
       publish()
     }
   }
@@ -360,7 +377,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
       for (const { key, name, values } of additions) saved.set(key, { name, values, notices: [] })
       tell([...importNotices(additions, skipped), ...unreadable])
     }
-    const refused = () => notImported('The browser didn’t store the setups.')
+    const refused = () => notImported('The browser didn’t store the Setups.')
     // Again if another tab takes one of the names in between.
     for (let attempt = 0; attempt < 3; attempt++) {
       let data: StoredData
@@ -386,7 +403,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
           return all ? done(unreadable) : refused()
         } catch {
           return tell([
-            'The browser stopped answering, so the setups may not have been imported. Load shows what is kept.',
+            'The browser stopped answering, so the Setups may not have been imported. Load shows what is kept.',
           ])
         }
       }
@@ -403,7 +420,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
     try {
       await addSetups(kept, read.setups)
     } finally {
-      busy = false
+      changed()
       publish()
     }
   }
@@ -437,11 +454,11 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
       restoring = false
       publish()
     },
-    /** Reads the list again, as another tab may have changed it. */
+    /** Reads the list again. */
     async refresh() {
       if (!kept || waiting()) return
       try {
-        const unreadable = list((await inTime(kept.read())).saved)
+        const unreadable = await readAgain()
         if (unreadable.length > 0) notices = [...new Set([...notices, ...unreadable])]
         publish()
       } catch {
@@ -453,7 +470,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
     async importFile(file: { size: number; text(): Promise<string> }) {
       if (waiting() || !kept) return
       if (file.size > MAX_FILE_SIZE) {
-        return notImported('The file is too large to hold LIonTune setups (over 10 MB).')
+        return notImported('The file is too large to hold LIonTune Setups (over 10 MB).')
       }
       let text: string
       try {
@@ -468,7 +485,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
       if (waiting() || !kept) return
       try {
         // As another tab may have saved or deleted some.
-        const unreadable = list((await inTime(kept.read())).saved)
+        const unreadable = await readAgain()
         if (unreadable.length > 0) notices = [...unreadable, 'The exported file leaves out what can’t be read.']
         publish()
       } catch {
@@ -564,7 +581,7 @@ export function createGarage(store?: SetupStore, giveUpAfter = GIVE_UP_AFTER) {
         } catch {
           problem = `“${name}” wasn’t deleted: the browser didn’t change its storage.`
         }
-        busy = false
+        changed()
         publish()
       }
     },

@@ -60,7 +60,7 @@ export function readFileText(text: string): Reading<{ setups: FileSetup[] }> {
   }
   const ours =
     typeof data === 'object' && data !== null && (data as Record<string, unknown>).liontune
-  if (ours !== 'setups') return refused('It doesn’t hold LIonTune setups.')
+  if (ours !== 'setups') return refused('It doesn’t hold LIonTune Setups.')
   const checked = checkFormat(data)
   if (!checked.ok) return checked
   if (!Array.isArray(checked.data.setups)) return refused('It is damaged.')
@@ -161,7 +161,7 @@ export function few(items: readonly string[], most = 3) {
 
 /** What the player is told after an import. */
 export function importNotices(additions: readonly Addition[], skipped: number) {
-  const count = additions.length === 1 ? '1 setup' : `${additions.length} setups`
+  const count = additions.length === 1 ? '1 Setup' : `${additions.length} Setups`
   const why = skipped > 0 ? ' as already here' : ''
   const notices = [`${count} added, ${skipped} skipped${why}.`]
   const names = (some: readonly Addition[]) => few(some.map(({ name }) => quoted(name)))

@@ -3,7 +3,7 @@
  * how its value is shown. The tuned values are one flat record in SI units, and
  * the Setup the Sedan is built from follows from them.
  */
-import { peakFigures } from './engine'
+import { BAR, peakFigures } from './engine'
 import { fromRpm, stockSetup, type Drivetrain, type Setup } from './setup'
 import { createTurbo } from './turbo'
 
@@ -114,8 +114,6 @@ const scaled = (factor: number) => ({
   store: (shown: number) => shown / factor,
 })
 const inRpm = { show: (value: number) => (value * 30) / Math.PI, store: fromRpm }
-/** 1 bar in Pa. */
-const BAR = 100_000
 const asPercent = { unit: '%', step: 1, decimals: 0, ...scaled(100) }
 const asRatio = { kind: 'number', unit: '', decimals: 2, ...scaled(1) } as const
 
@@ -271,7 +269,8 @@ export const controls: readonly Control[] = [
     group: 'Tyres',
     label: 'Grip',
     min: 0.6,
-    max: 1.4,
+    // Above this, a heavy Sedan can be rolled over by steering from side to side.
+    max: 1.2,
     step: 0.01,
   },
   {

@@ -16,7 +16,7 @@ import {
   type Setup,
   type Snapshot,
 } from '../src/simulation/driveSession'
-import { accelerate, none, now, record, step } from './driving'
+import { accelerate, driveUntil, none, now, record, step } from './driving'
 import { AIR_DENSITY, G } from './handCalculations'
 
 const longGround = {
@@ -37,18 +37,6 @@ async function open(changes: Changes = {}) {
   const session = await createDriveSession(garage.setup(), longGround)
   garage.connect(session)
   return { garage, session }
-}
-
-function driveUntil(
-  session: DriveSession,
-  held: HeldControls,
-  done: (snapshot: Snapshot) => boolean,
-) {
-  for (let i = 0; i < 60 / STEP; i++) {
-    const snapshot = step(session, held)
-    if (done(snapshot)) return snapshot
-  }
-  throw new Error('the Sedan never got there')
 }
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
@@ -91,7 +79,7 @@ async function at(speed: number, changes: Changes = {}) {
 
 /** Each new control with the spec's group, unit, Stock value and limits. */
 const SPEC: [ControlId, string, string, number, number, number][] = [
-  ['peakGrip', 'Tyres', '', 1, 0.6, 1.4],
+  ['peakGrip', 'Tyres', '', 1, 0.6, 1.2],
   ['brakeTorque', 'Brakes', '%', 100, 50, 200],
   ['brakeFrontShare', 'Brakes', '%', 70, 40, 90],
   ['dragCoefficient', 'Aerodynamics', '', 0.3, 0.2, 0.5],
@@ -172,7 +160,7 @@ const heading = ({ orientation: { x, y, z, w } }: Snapshot) =>
 test.each([false, true])(
   'the most sideways acceleration rises in proportion to grip (changed under way: %s)',
   async (adjusted) => {
-    for (const grip of [0.6, 1, 1.4]) {
+    for (const grip of [0.6, 1, 1.2]) {
       // The front tyres give out first, at 93% of Peak grip sideways.
       const expected = stockSetup.frontCorneringGrip * grip * G
       const measured = await mostCornering(grip, adjusted)
@@ -491,7 +479,7 @@ const strong: Changes = {
   displacement: 4,
   boostPressure: 2,
   engineSpeedLimit: 9000,
-  peakGrip: 1.4,
+  peakGrip: 1.2,
   brakeTorque: 200,
   dragCoefficient: 0.2,
 }
@@ -508,3 +496,33 @@ test.each<Changes>([
   set(under.garage, { ...strong, ...mix })
   expectStable(under.session)
 })
+
+// The hardest on the Sedan of all that was tried: the most grip, engine and boost,
+// with the weight well back. With much more grip these roll over.
+test.each([
+  [2500, 24, 0.6],
+  [2500, 32, 0.5],
+  [1800, 32, 0.6],
+  [1800, 40, 0.7],
+])(
+  'at %d kg, steering from side to side at %d m/s every %d s doesn’t roll the Sedan',
+  async (mass, speed, half) => {
+    const grip = numberControl('peakGrip').max
+    const { session } = await open({
+      displacement: 4,
+      boostPressure: 2,
+      peakGrip: grip,
+      mass,
+      frontWeightShare: 35,
+    })
+    driveUntil(session, accelerate, (s) => s.forwardSpeed >= speed)
+    let least = 1
+    for (let i = 0; i < 6 / STEP; i++) {
+      const left = Math.floor((i * STEP) / half) % 2 === 0
+      const { x, z } = step(session, { ...none, steerLeft: left, steerRight: !left }).orientation
+      // How far up the roof still points: 1 is level.
+      least = Math.min(least, 1 - 2 * (x * x + z * z))
+    }
+    expect(least).toBeGreaterThan(0.9)
+  },
+)

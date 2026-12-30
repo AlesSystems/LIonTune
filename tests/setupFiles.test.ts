@@ -107,11 +107,11 @@ describe('importing into an empty list', () => {
     const inKeyOrder = async (store: SetupStore) => Object.fromEntries((await store.read()).saved)
     expect(await inKeyOrder(to)).toStrictEqual(await inKeyOrder(from))
     expect(garage.state().saved).toEqual(source.state().saved)
-    expect(said(garage)).toBe('4 setups added, 0 skipped.')
+    expect(said(garage)).toBe('4 Setups added, 0 skipped.')
     expect(await garage.exportSetups()).toBe(text)
 
     await garage.importSetups(text)
-    expect(said(garage)).toBe('0 setups added, 4 skipped as already here.')
+    expect(said(garage)).toBe('0 Setups added, 4 skipped as already here.')
     expect((await to.read()).saved).toHaveLength(4)
 
     source.load({ kind: 'saved', name: 'Drift' })
@@ -150,7 +150,7 @@ describe('importing into an empty list', () => {
     )
     expect(named('Turbo RWD').boostPressure).toBe(100_000)
     expect(await kept(store)).toEqual({})
-    expect(said(garage)).toBe('0 setups added, 2 skipped as already here.')
+    expect(said(garage)).toBe('0 Setups added, 2 skipped as already here.')
   })
 })
 
@@ -161,7 +161,7 @@ describe('a name that is taken', () => {
     await keep(garage, 'Drift', 2.5)
     await garage.importSetups(file([stored('DRIFT', 2.5)]))
     expect(await kept(store)).toEqual({ Drift: 2.5 })
-    expect(said(garage)).toBe('0 setups added, 1 skipped as already here.')
+    expect(said(garage)).toBe('0 Setups added, 1 skipped as already here.')
   })
 
   test('gets the next free number with other values, and only once', async () => {
@@ -200,10 +200,10 @@ describe('a name that is taken', () => {
     await garage.importSetups(text)
     const names = { Drift: 2.5, 'Drift (2)': 3, 'Drift (3)': 3.5, 'Drift (2) (2)': 3.6 }
     expect(await kept(store)).toEqual(names)
-    expect(said(garage)).toContain('3 setups added, 2 skipped')
+    expect(said(garage)).toContain('3 Setups added, 2 skipped')
     await garage.importSetups(text)
     expect(await kept(store)).toEqual(names)
-    expect(said(garage)).toBe('0 setups added, 5 skipped as already here.')
+    expect(said(garage)).toBe('0 Setups added, 5 skipped as already here.')
   })
 
   test('counts records that can’t be read and those of another tab', async () => {
@@ -256,13 +256,13 @@ describe('a file that is refused', () => {
   test.each([
     ['not JSON', 'Drift{', 'It isn’t a JSON file, or it is damaged.'],
     ['nested without end', '['.repeat(1_000_000), 'It isn’t a JSON file, or it is damaged.'],
-    ['not ours', '{"format":1,"setups":[]}', 'It doesn’t hold LIonTune setups.'],
-    ['a list', JSON.stringify([good]), 'It doesn’t hold LIonTune setups.'],
-    ['null', 'null', 'It doesn’t hold LIonTune setups.'],
+    ['not ours', '{"format":1,"setups":[]}', 'It doesn’t hold LIonTune Setups.'],
+    ['a list', JSON.stringify([good]), 'It doesn’t hold LIonTune Setups.'],
+    ['null', 'null', 'It doesn’t hold LIonTune Setups.'],
     [
       'ours only by __proto__',
       '{"__proto__":{"liontune":"setups","format":1},"setups":[]}',
-      'It doesn’t hold LIonTune setups.',
+      'It doesn’t hold LIonTune Setups.',
     ],
     ['newer', file([good], { liontune: 'setups', format: 2 }), 'made by a newer version'],
     ['without a format', file([good], { liontune: 'setups' }), 'It is damaged.'],
@@ -325,7 +325,7 @@ describe('values from a file', () => {
     expect(said(garage)).toContain('had values that aren’t allowed for Engine: Displacement')
     expect(said(garage).length).toBeLessThan(500)
     await garage.importSetups(text)
-    expect(said(garage)).toBe('0 setups added, 30 skipped as already here.')
+    expect(said(garage)).toBe('0 Setups added, 30 skipped as already here.')
   })
 })
 
@@ -344,7 +344,7 @@ describe('a store that doesn’t work', () => {
     const memory = createMemoryStore()
     const garage = await open({ ...memory, addAll })
     await garage.importSetups(file([stored('A'), stored('B', 3)]))
-    expect(said(garage)).toBe('Nothing was imported. The browser didn’t store the setups.')
+    expect(said(garage)).toBe('Nothing was imported. The browser didn’t store the Setups.')
     expect(await kept(memory)).toEqual({})
     expect(garage.state().saved).toEqual([])
     // Other questions don't wait on it for ever.
@@ -362,7 +362,7 @@ describe('a store that doesn’t work', () => {
       },
     })
     await garage.importSetups(file([stored('A', 3)]))
-    expect(said(garage)).toBe('1 setup added, 0 skipped.')
+    expect(said(garage)).toBe('1 Setup added, 0 skipped.')
     expect(garage.state().saved).toEqual(['A'])
   })
 

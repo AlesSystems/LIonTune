@@ -16,7 +16,7 @@ export function torquePerVolume({ torqueCurve }: Setup, speed: number) {
 }
 
 /** 1 bar in Pa: this much boost doubles the engine's torque. */
-const BAR = 100_000
+export const BAR = 100_000
 
 /** How many times the unboosted torque the engine gives with this boost, in Pa. */
 export const boosted = (boost: number) => 1 + boost / BAR

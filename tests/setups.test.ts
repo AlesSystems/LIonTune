@@ -578,3 +578,61 @@ describe('storage that doesn’t work', () => {
     expect(garage.state().saved).toEqual(['Drift'])
   })
 })
+
+/** A store whose next read can be held back, with what was in it when it was asked. */
+function slow(store: Store = createMemoryStore()) {
+  let release: (() => void) | undefined
+  let holding = false
+  const wrapped: SetupStore = {
+    ...store,
+    async read() {
+      const data = await store.read()
+      if (holding) {
+        holding = false
+        await new Promise<void>((done) => (release = done))
+      }
+      return data
+    },
+  }
+  return {
+    store: wrapped,
+    holdNextRead: () => (holding = true),
+    release: () => release!(),
+  }
+}
+
+describe('a slow read of the list', () => {
+  test.each(['refresh', 'exportSetups'] as const)(
+    'by %s doesn’t undo a save or a delete made while it ran',
+    async (read) => {
+      const { store, holdNextRead, release } = slow()
+      const garage = await open(store)
+      await saveAs(garage, 'Old')
+
+      holdNextRead()
+      const saving = garage[read]()
+      await saveAs(garage, 'New')
+      release()
+      const text = await saving
+      expect(garage.state().saved).toEqual(['New', 'Old'])
+      if (read === 'exportSetups') expect(text).toContain('"New"')
+
+      holdNextRead()
+      const deleting = garage[read]()
+      garage.askDelete('Old')
+      await garage.confirm()
+      release()
+      const after = await deleting
+      expect(garage.state().saved).toEqual(['New'])
+      if (read === 'exportSetups') expect(after).not.toContain('"Old"')
+    },
+  )
+
+  test('still brings in what another tab saved, when nothing changed here', async () => {
+    const store = createMemoryStore()
+    const [garage, other] = [await open(store), await open(store)]
+    await saveAs(other, 'Theirs')
+    await garage.refresh()
+    expect(garage.state().saved).toEqual(['Theirs'])
+  })
+})

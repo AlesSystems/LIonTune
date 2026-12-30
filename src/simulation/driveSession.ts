@@ -187,7 +187,7 @@ export async function createDriveSession(
   }
 
   function step(held: HeldControls) {
-    // Before a Reset, so that the restart already has the new values.
+    // Before a Reset, so that the Sedan is already Reset with the new values.
     if (waiting) {
       values = waiting
       waiting = null

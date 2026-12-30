@@ -5,11 +5,21 @@ import {
   STEP,
   testingGround,
   type ControlId,
+  type Drivetrain,
   type DriveSession,
   type HeldControls,
   type Snapshot,
 } from '../src/simulation/driveSession'
-import { accelerate, gearChanges, none, now, record, step } from './driving'
+import {
+  accelerate,
+  driveUntil,
+  gearChanges,
+  largestJump,
+  none,
+  now,
+  record,
+  step,
+} from './driving'
 import { rpm } from './handCalculations'
 
 const longGround = {
@@ -17,7 +27,7 @@ const longGround = {
   straight: { ...testingGround.straight, minZ: -1000, maxZ: 20_000 },
 }
 
-type Changes = Partial<Record<ControlId, number>>
+type Changes = Partial<Record<ControlId, number | Drivetrain>>
 
 /** A drive with the Garage connected to it, as in the app. */
 async function open(changes: Changes = {}) {
@@ -31,22 +41,6 @@ async function open(changes: Changes = {}) {
 function set(garage: ReturnType<typeof createGarage>, changes: Changes) {
   for (const [id, shown] of Object.entries(changes)) garage.set(id as ControlId, shown)
 }
-
-const driveUntil = (
-  session: DriveSession,
-  held: HeldControls,
-  done: (snapshot: Snapshot) => boolean,
-) => {
-  for (let i = 0; i < 60 / STEP; i++) {
-    const snapshot = step(session, held)
-    if (done(snapshot)) return snapshot
-  }
-  throw new Error('the Sedan never got there')
-}
-
-/** How far the engine speed ever moves in one step, in rad/s. */
-const largestJump = (run: Snapshot[]) =>
-  Math.max(...run.slice(1).map((s, i) => Math.abs(s.engineSpeed - run[i]!.engineSpeed)))
 
 test('an adjustment takes effect at the next step, and the last one before it wins', async () => {
   const { garage, session } = await open()
@@ -152,6 +146,33 @@ test('the Automatic follows the new values at once', async () => {
   expect(firstShift(adjusted.session)).toBeCloseTo(fresh, -1)
 })
 
+/**
+ * Each change is made at speed, where an Automatic still going by the old values
+ * picks other gears. On too little push it keeps changing down to gears that the
+ * new tyres or weight can't use, or doesn't when the Sedan now can.
+ */
+test.each<[string, Changes, Changes, number, HeldControls, number[]]>([
+  // Changing up is all there is to do where 2nd already pushes as hard as the tyres can.
+  ['driven wheels', {}, { drivetrain: 'FWD' }, 3, accelerate, [3]],
+  ['grip', {}, { peakGrip: 0.6 }, 3, accelerate, [3, 4]],
+  ['mass', {}, { mass: 900 }, 2, accelerate, [3]],
+  ['weight distribution', { drivetrain: 'FWD' }, { frontWeightShare: 35 }, 4, none, [3]],
+  // AWD loses more on the way, so 2nd no longer has the push to spare over 1st.
+  ['drivetrain loss', { drivetrain: 'FWD' }, { drivetrain: 'AWD' }, 4, accelerate, [1, 2, 3]],
+])(
+  'the Automatic takes up new %s at once',
+  async (_name, start, change, seconds, first, gears) => {
+    const { garage, session } = await open({ boostPressure: 1, ...start })
+    record(session, accelerate, seconds)
+    expect(now(session).gear).toBe(2)
+    set(garage, change)
+    // Lifted off first, so that the pedal is pressed afresh.
+    const run = first === none ? record(session, none, 2) : [now(session)]
+    run.push(...record(session, accelerate, first === none ? 3 : 5).slice(1))
+    expect(gearChanges(run)).toEqual(gears)
+  },
+)
+
 test.each<[string, HeldControls, boolean]>([
   ['in Automatic', accelerate, false],
   ['in Manual', accelerate, true],
@@ -196,6 +217,41 @@ test('lowering the RPM limit with the handbrake on or mid-shift makes no jump', 
   }
 })
 
+/** In Manual at speed in 3rd, then the start of a change down to 2nd. */
+async function changingDown() {
+  const { garage, session } = await open()
+  step(session, { ...none, switchMode: true })
+  for (const speed of [10, 17]) {
+    driveUntil(session, accelerate, (s) => s.forwardSpeed >= speed)
+    step(session, { ...accelerate, shiftUp: true })
+    record(session, accelerate, 0.4)
+  }
+  // Where 2nd turns the engine at about 6,200 RPM, well over the limit lowered to.
+  driveUntil(session, accelerate, (s) => s.forwardSpeed >= 23)
+  const first = step(session, { ...accelerate, shiftDown: true })
+  expect([first.gear, first.shifting]).toEqual([2, true])
+  return { garage, session }
+}
+
+/**
+ * The most a slipping clutch can move the stock engine in a step: its capacity,
+ * 1.5 × 172 N·m, and the engine's own torque, on 0.12 kg·m².
+ */
+const CLUTCH_JUMP = (STEP * 2.5 * 172) / 0.12
+
+// A change of gear takes 36 steps: the limit goes back up with 5 steps and with 2 left.
+test.each([32, 35])(
+  'lowering the RPM limit and raising it %i steps into a change of gear makes no jump',
+  async (into) => {
+    const { garage, session } = await changingDown()
+    set(garage, { engineSpeedLimit: 5000 })
+    const run = record(session, accelerate, (into - 1) * STEP)
+    set(garage, { engineSpeedLimit: 9000 })
+    run.push(...record(session, accelerate, 0.5).slice(1))
+    expect(largestJump(run)).toBeLessThan(CLUTCH_JUMP)
+  },
+)
+
 const everything: Changes = {
   displacement: 3,
   engineSpeedLimit: 8000,
@@ -221,7 +277,7 @@ test('after Reset the drive equals a fresh drive with the adjusted values', asyn
   expectSameDrive(used.session, (await open(everything)).session)
 })
 
-test('a Reset for the same step as an adjustment restarts with the new values', async () => {
+test('a Reset for the same step as an adjustment Resets with the new values', async () => {
   const used = await open()
   record(used.session, accelerate, 6)
   set(used.garage, everything)

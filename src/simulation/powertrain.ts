@@ -106,8 +106,11 @@ export function createPowertrain(initial: Setup) {
   /** Steps left of the change of gear in progress. */
   let shiftSteps = 0
   let shifting = false
-  /** A Live adjustment has changed the gearing or driven wheels during this change of gear. */
-  let regeared = false
+  /**
+   * A Live adjustment has changed, during this change of gear, what the engine is
+   * brought to: the gearing, the driven wheels or the RPM limit.
+   */
+  let retargeted = false
   /** The Sedan has been rolling and has not come to a stop since. */
   let rolled = false
   let wasManual = false
@@ -214,7 +217,7 @@ export function createPowertrain(initial: Setup) {
     if (wanted !== gear) {
       gear = wanted
       shiftSteps = shiftLength
-      regeared = false
+      retargeted = false
     }
 
     let throttle = response
@@ -254,9 +257,9 @@ export function createPowertrain(initial: Setup) {
       if (handbrakeOpensClutch || (overRevving() && driven * ratio > limit)) freeRev()
       else {
         let change = (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
-        // New gearing in a shift can leave more to make up than the steps left
-        // allow for. No faster than the clutch could, so the speed doesn't jump.
-        if (regeared) {
+        // New gearing or a new limit in a shift can leave more to make up than the
+        // steps left allow for. No faster than the clutch could, so no jump.
+        if (retargeted) {
           const most = (STEP * capacity) / inertia
           change = clamp(change, -most, most)
         }
@@ -309,13 +312,13 @@ export function createPowertrain(initial: Setup) {
 
   /** Takes other values, and keeps everything that is moving. */
   function adjust(next: Setup) {
-    const before = gearing()
+    const [before, limited] = [gearing(), limit]
     setup = next
     // The turbo first, as what follows from the values counts its boost.
     turbo.adjust(setup)
     derive()
     nextGear.adjust(setup)
-    if (gearing() !== before) regeared = true
+    if (gearing() !== before || limit !== limited) retargeted = true
   }
 
   const read = (): PowertrainState => ({
