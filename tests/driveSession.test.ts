@@ -13,10 +13,20 @@ const G = 9.80665
 const AIR_DENSITY = 1.225
 const HUNDRED = 100 / 3.6
 
-const none: HeldControls = { accelerate: false, brake: false, reset: false }
+const none: HeldControls = {
+  accelerate: false,
+  brake: false,
+  steerLeft: false,
+  steerRight: false,
+  handbrake: false,
+  reset: false,
+}
 const accelerate: HeldControls = { ...none, accelerate: true }
 const brake: HeldControls = { ...none, brake: true }
 const reset: HeldControls = { ...none, reset: true }
+const left: HeldControls = { ...none, steerLeft: true }
+const right: HeldControls = { ...none, steerRight: true }
+const degrees = (angle: number) => (angle * Math.PI) / 180
 
 /** One step per call, so every step can be looked at. */
 const step = (session: DriveSession, held: HeldControls) => session.advance(STEP, held).current
@@ -181,9 +191,11 @@ test('braking moves load to the front by mass × deceleration × height ÷ wheel
 describe('the same controls give the same drive', () => {
   /** Keys change on sixths of a second, which all three frame rates share. */
   const keys = (sixth: number): HeldControls => {
-    if (sixth < 18) return accelerate
-    if (sixth < 24) return none
-    if (sixth < 54) return brake
+    if (sixth < 12) return accelerate
+    if (sixth < 18) return { ...accelerate, steerLeft: true }
+    if (sixth < 24) return right
+    if (sixth < 30) return { ...left, handbrake: true }
+    if (sixth < 54) return { ...brake, steerRight: true }
     return accelerate
   }
 
@@ -273,4 +285,251 @@ test('the frame gives the last two steps and the way between them', async () => 
   const { previous, current, blend } = session.advance(2.5 * STEP, accelerate)
   expect([previous.step, current.step]).toEqual([1, 2])
   expect(blend).toBeCloseTo(0.5)
+})
+
+/** The heading in radians from +Z, positive towards +X. */
+const yaw = ({ orientation: q }: Snapshot) =>
+  Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y))
+
+const turned = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
+
+/** Radius of the circle through three points on the ground, in m. */
+function radius(a: Snapshot, b: Snapshot, c: Snapshot) {
+  const [p, q, r] = [a.position, b.position, c.position]
+  const side = (m: typeof p, n: typeof p) => Math.hypot(n.x - m.x, n.z - m.z)
+  const doubleArea = Math.abs((q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x))
+  return (side(p, q) * side(q, r) * side(r, p)) / (2 * doubleArea)
+}
+
+/** Drives up to a speed in a straight line. */
+async function at(speed: number, values: Setup = setup) {
+  const session = await createDriveSession(values)
+  driveUntil(session, accelerate, (s) => s.forwardSpeed >= speed)
+  return session
+}
+
+/** The held keys, with the accelerate key tapped to keep to a speed. */
+const cruise = (speed: number, held: HeldControls, snapshot: Snapshot) => ({
+  ...held,
+  accelerate: snapshot.forwardSpeed < speed,
+})
+
+/**
+ * Holds a speed and a left turn until it settles, then measures one second of
+ * it. A smaller lock makes a steady corner possible with on or off keys.
+ */
+async function steadyCorner(speed: number, lock: number) {
+  const session = await at(speed, { ...setup, maxSteerAngle: degrees(lock) })
+  let snapshot = session.advance(0, none).current
+  const samples: Snapshot[] = []
+  for (let i = 0; i < 6 / STEP; i++) {
+    snapshot = step(session, cruise(speed, left, snapshot))
+    if (i >= 5 / STEP - 1) samples.push(snapshot)
+  }
+  const [first, middle, last] = [samples[0]!, samples[samples.length >> 1]!, samples.at(-1)!]
+  const seconds = last.time - first.time
+  const travelled = samples
+    .slice(1)
+    .reduce((sum, s, i) => {
+      const before = samples[i]!.position
+      return sum + Math.hypot(s.position.x - before.x, s.position.z - before.z)
+    }, 0)
+  const meanSpeed = travelled / seconds
+  const mean = (read: (s: Snapshot) => number) =>
+    samples.reduce((sum, s) => sum + read(s), 0) / samples.length
+  return {
+    snapshot: last,
+    radius: radius(first, middle, last),
+    speed: meanSpeed,
+    yawRate: turned(yaw(first), yaw(last)) / seconds,
+    mean,
+  }
+}
+
+test('steering left turns the Sedan to +X, and right mirrors it', async () => {
+  const [toLeft, toRight] = [await createDriveSession(), await createDriveSession()]
+  drive(toLeft, accelerate, 2)
+  drive(toRight, accelerate, 2)
+  const a = drive(toLeft, { ...left, accelerate: true }, 1.5)
+  const b = drive(toRight, { ...right, accelerate: true }, 1.5)
+
+  expect(a.position.x).toBeGreaterThan(1)
+  expect(yaw(a)).toBeGreaterThan(0.3)
+  // Each front wheel points at one turning centre on the rear axle's line, so
+  // their cotangents differ by track ÷ wheelbase.
+  const [inner, outer, ...rear] = a.wheels.map((w) => w.steerAngle)
+  expect(1 / Math.tan(outer!) - 1 / Math.tan(inner!)).toBeCloseTo(
+    setup.trackWidth / setup.wheelbase,
+  )
+  expect((1 / Math.tan(outer!) + 1 / Math.tan(inner!)) / 2).toBeCloseTo(
+    1 / Math.tan(setup.maxSteerAngle),
+  )
+  expect(rear).toEqual([0, 0])
+  // A centimetre, for rounding in Rapier's 32-bit state.
+  expect(Math.abs(a.position.x + b.position.x)).toBeLessThan(0.01)
+  expect(Math.abs(a.position.z - b.position.z)).toBeLessThan(0.01)
+  expect(Math.abs(yaw(a) + yaw(b))).toBeLessThan(0.002)
+})
+
+test('steering ramps in and out, and both keys together cancel', async () => {
+  const session = await createDriveSession()
+  // The angle midway between the front wheels.
+  const angle = (s: Snapshot) =>
+    Math.atan(2 / (1 / Math.tan(s.wheels[0]!.steerAngle) + 1 / Math.tan(s.wheels[1]!.steerAngle)) || 0)
+  const early = angle(drive(session, left, 0.1))
+  expect(early).toBeGreaterThan(0)
+  expect(early).toBeLessThan(setup.maxSteerAngle / 2)
+  expect(angle(drive(session, left, 0.5))).toBeCloseTo(setup.maxSteerAngle, 12)
+  expect(angle(drive(session, { ...left, steerRight: true }, 0.5))).toBeCloseTo(0, 12)
+})
+
+test('at low speed the Sedan turns on a radius of wheelbase ÷ tan(steer angle)', async () => {
+  const session = await createDriveSession()
+  let snapshot = session.advance(0, none).current
+  for (let i = 0; i < 12 / STEP; i++) snapshot = step(session, cruise(1.5, left, snapshot))
+
+  // The rear wheels hardly slip sideways, so the middle of the rear axle circles
+  // at the radius of the geometry.
+  const rearAxle = setup.wheelbase * setup.frontWeightShare
+  const centreOfRearAxle = (s: Snapshot) => ({
+    ...s,
+    position: {
+      x: s.position.x - rearAxle * Math.sin(yaw(s)),
+      y: s.position.y,
+      z: s.position.z - rearAxle * Math.cos(yaw(s)),
+    },
+  })
+  const samples = [snapshot]
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 1 / STEP; j++) snapshot = step(session, cruise(1.5, left, snapshot))
+    samples.push(snapshot)
+  }
+  const [a, b, c] = samples.map(centreOfRearAxle)
+  const expected = setup.wheelbase / Math.tan(setup.maxSteerAngle) // about 4.48 m
+  // The tyres need a little slip even at walking pace.
+  expect(Math.abs(radius(a!, b!, c!) - expected)).toBeLessThan(expected * 0.05)
+})
+
+test('in a steady corner sideways acceleration is speed² ÷ radius and loads move across', async () => {
+  const corner = await steadyCorner(15, 6)
+  const centripetal = corner.speed ** 2 / corner.radius
+  // The turning of the body against the radius of the path.
+  expect(Math.abs(corner.speed * corner.yawRate - centripetal)).toBeLessThan(centripetal * 0.01)
+  // A hard corner, not a gentle one.
+  expect(centripetal).toBeGreaterThan(0.6 * setup.peakGrip * G)
+
+  // Half the difference between the sides is the turning moment about the
+  // contacts ÷ track. Leaning by φ also carries the centre of gravity h·φ
+  // further out, so the moment is mass × height × (acceleration + g·φ).
+  const transfer = corner.mean(
+    (s) => (s.wheels[1]!.load + s.wheels[3]!.load - s.wheels[0]!.load - s.wheels[2]!.load) / 2,
+  )
+  const { x, y, z, w } = corner.snapshot.orientation
+  const lean = Math.asin(2 * (x * y + w * z))
+  const expected =
+    (setup.mass * corner.snapshot.position.y * (centripetal + G * lean)) / setup.trackWidth
+  expect(lean).toBeGreaterThan(degrees(1))
+  expect(lean).toBeLessThan(degrees(5))
+  expect(Math.abs(transfer - expected)).toBeLessThan(expected * 0.03)
+
+  // Mild understeer: the front tyres run at more slip than the rear.
+  const slipAngle = (i: number) => Math.abs(corner.snapshot.wheels[i]!.slipAngle)
+  expect(slipAngle(0) + slipAngle(1)).toBeGreaterThan(slipAngle(2) + slipAngle(3))
+})
+
+test.each([
+  [20, 8],
+  [25, 8],
+  [8, 32],
+])('at the limit (%i m/s, %i° lock) sideways acceleration stays within Peak grip', async (speed, lock) => {
+  const corner = await steadyCorner(speed, lock)
+  const centripetal = corner.speed ** 2 / corner.radius
+  expect(centripetal).toBeLessThan(setup.peakGrip * G)
+  expect(centripetal).toBeGreaterThan(0.6 * setup.peakGrip * G)
+  // Leaning, but all four wheels stay on the ground.
+  for (const wheel of corner.snapshot.wheels) expect(wheel.load).toBeGreaterThan(0)
+})
+
+test('braking in a corner leaves less cornering force than cornering alone', async () => {
+  /** Sideways acceleration as the Sedan passes 12 m/s. */
+  async function sideways(from: number, held: HeldControls) {
+    const session = await at(from, { ...setup, maxSteerAngle: degrees(6) })
+    let snapshot = session.advance(0, none).current
+    for (let i = 0; i < 2 / STEP; i++) snapshot = step(session, cruise(from, left, snapshot))
+    const samples: Snapshot[] = []
+    for (let i = 0; i < 4 / STEP && samples.length < 25; i++) {
+      snapshot = step(session, held.brake ? held : cruise(from, held, snapshot))
+      if (snapshot.forwardSpeed < 12.5) samples.push(snapshot)
+    }
+    const [a, b, c] = [samples[0]!, samples[12]!, samples[24]!]
+    return b.forwardSpeed ** 2 / radius(a, b, c)
+  }
+
+  const alone = await sideways(12, left)
+  const braking = await sideways(16, { ...left, brake: true })
+  expect(braking).toBeLessThan(alone * 0.7)
+})
+
+test('the handbrake locks the rear wheels and turns the Sedan further', async () => {
+  async function corner(handbrake: boolean) {
+    const session = await at(15)
+    let snapshot = session.advance(0, none).current
+    const start = yaw(snapshot)
+    let total = 0
+    for (let i = 0; i < 1.5 / STEP; i++) {
+      const before = yaw(snapshot)
+      snapshot = step(session, { ...left, handbrake })
+      total += turned(before, yaw(snapshot))
+    }
+    return { session, snapshot, total: total - start }
+  }
+
+  const without = await corner(false)
+  const withIt = await corner(true)
+  const [frontLeft, frontRight, rearLeft, rearRight] = withIt.snapshot.wheels
+  for (const wheel of [rearLeft!, rearRight!]) expect(wheel.spinSpeed).toBe(0)
+  for (const wheel of [frontLeft!, frontRight!]) expect(Math.abs(wheel.slip)).toBeLessThan(0.2)
+  expect(withIt.total).toBeGreaterThan(without.total * 1.5)
+
+  // Held on, it brings the spin to rest, and the Sedan stays there.
+  const stopped = drive(withIt.session, { ...none, handbrake: true }, 8)
+  const later = drive(withIt.session, none, 5)
+  expect(Math.hypot(later.position.x - stopped.position.x, later.position.z - stopped.position.z))
+    .toBeLessThan(0.01)
+})
+
+test('the handbrake does not touch the front wheels', async () => {
+  const session = await at(15)
+  const { wheels } = drive(session, { ...none, handbrake: true }, 0.5)
+  expect(wheels[0]!.spinSpeed).toBeGreaterThan(0)
+  expect(Math.abs(wheels[0]!.slip)).toBeLessThan(0.01)
+  expect(wheels[2]!.slip).toBe(-1)
+})
+
+test.each([false, true])('parked at full lock it stays still (handbrake %s)', async (handbrake) => {
+  const session = await createDriveSession()
+  const rested = drive(session, { ...left, handbrake }, 10)
+  expect(Math.hypot(rested.position.x, rested.position.z)).toBeLessThan(1e-4)
+  expect(Math.abs(yaw(rested))).toBeLessThan(1e-5)
+  for (const wheel of rested.wheels) expect(Math.abs(wheel.spinSpeed)).toBeLessThan(1e-5)
+})
+
+test.each([
+  'trackWidth',
+  'pitchGyration',
+  'yawGyration',
+  'rollGyration',
+  'maxSteerAngle',
+  'peakSlipAngle',
+  'frontCorneringGrip',
+  'handbrakeTorque',
+] as const)('%s changes how the Sedan drives', async (field) => {
+  async function after(values: Setup) {
+    const session = await at(10, values)
+    drive(session, left, 1)
+    return drive(session, { ...left, handbrake: true }, 0.5)
+  }
+  // Less handbrake than locks the wheels, so that its torque can be seen.
+  const base = { ...setup, handbrakeTorque: 1000 }
+  expect(await after({ ...base, [field]: base[field] * 0.8 })).not.toEqual(await after(base))
 })

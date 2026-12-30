@@ -5,6 +5,11 @@ const KEYS: Record<string, keyof HeldControls> = {
   ArrowUp: 'accelerate',
   KeyS: 'brake',
   ArrowDown: 'brake',
+  KeyA: 'steerLeft',
+  ArrowLeft: 'steerLeft',
+  KeyD: 'steerRight',
+  ArrowRight: 'steerRight',
+  Space: 'handbrake',
   KeyR: 'reset',
 }
 
@@ -24,8 +29,8 @@ export function createKeyboard(): () => HeldControls {
     if (!Object.hasOwn(KEYS, event.code)) return
     // Leave browser shortcuts such as Cmd+R alone.
     if (event.metaKey || event.ctrlKey || event.altKey) return
-    // Arrows would otherwise scroll the page.
-    if (event.code.startsWith('Arrow')) event.preventDefault()
+    // Arrows and Space would otherwise scroll the page.
+    if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault()
     down.add(event.code)
   })
   window.addEventListener('keyup', (event) => down.delete(event.code))
@@ -33,7 +38,14 @@ export function createKeyboard(): () => HeldControls {
   window.addEventListener('blur', () => down.clear())
 
   return () => {
-    const held = { accelerate: false, brake: false, reset: false }
+    const held: HeldControls = {
+      accelerate: false,
+      brake: false,
+      steerLeft: false,
+      steerRight: false,
+      handbrake: false,
+      reset: false,
+    }
     for (const code of down) held[KEYS[code]!] = true
     return held
   }

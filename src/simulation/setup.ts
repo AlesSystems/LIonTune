@@ -8,8 +8,15 @@ export interface Setup {
   drivetrainLoss: number
   /** Peak grip coefficient of the tyres. */
   peakGrip: number
+  /**
+   * The front tyres' sideways grip as a share of peakGrip, 0 to 1. Below 1 the
+   * front runs wide first at the limit, as with narrower front tyres.
+   */
+  frontCorneringGrip: number
   /** Slip ratio at which a tyre reaches Peak grip. */
   peakSlipRatio: number
+  /** Slip angle at which a tyre reaches Peak grip, in radians. */
+  peakSlipAngle: number
   /** Pacejka-like shape factor, between 1 and 2. Higher loses more grip when sliding. */
   tyreShape: number
   /** Largest force of the Placeholder drive, in N. */
@@ -20,6 +27,21 @@ export interface Setup {
   frontWeightShare: number
   /** m */
   wheelbase: number
+  /** Distance between the left and right wheels, in m. */
+  trackWidth: number
+  /**
+   * Radii of gyration in m. The mass times each one squared is the inertia
+   * about one axis: left (pitch), up (yaw) and forward (roll).
+   */
+  pitchGyration: number
+  yawGyration: number
+  rollGyration: number
+  /**
+   * Steering angle at full lock, in radians, for a wheel midway between the
+   * front two. The inner wheel turns further and the outer less. It is the same
+   * at any speed.
+   */
+  maxSteerAngle: number
   /** Centre of gravity height at rest, in m. */
   cgHeight: number
   /** Drag coefficient × frontal area, in m². */
@@ -39,6 +61,8 @@ export interface Setup {
   brakeTorque: number
   /** Share of the brake torque on the front wheels, 0 to 1. */
   brakeFrontShare: number
+  /** Handbrake torque of both rear wheels together, in N·m. */
+  handbrakeTorque: number
 }
 
 /** The Sedan's untuned starting values. */
@@ -47,12 +71,19 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   enginePower: 94_700,
   drivetrainLoss: 0.15,
   peakGrip: 1,
+  frontCorneringGrip: 0.93,
   peakSlipRatio: 0.1,
+  peakSlipAngle: (8 * Math.PI) / 180,
   tyreShape: 1.4,
   driveForceCap: 6000,
   reverseTopSpeed: 8,
   frontWeightShare: 0.52,
   wheelbase: 2.8,
+  trackWidth: 1.6,
+  pitchGyration: 1.3,
+  yawGyration: 1.35,
+  rollGyration: 0.65,
+  maxSteerAngle: (32 * Math.PI) / 180,
   cgHeight: 0.5,
   dragArea: 0.65,
   rollingResistance: 0.012,
@@ -67,4 +98,6 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   // Full pedal asks for just under Peak grip, with weight transferred forwards.
   brakeTorque: 4340,
   brakeFrontShare: 0.71,
+  // Well over what the road can turn a rear wheel with, so it locks.
+  handbrakeTorque: 3000,
 })
