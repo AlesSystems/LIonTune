@@ -2,18 +2,27 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { emptyWorld, GRAVITY, STEP } from './physicsWorld'
 import type { Setup } from './setup'
 import { solveTyreForce } from './tyre'
-import { add, dot, length, rotate, scale, vector, type Quaternion, type Vector3 } from './vector'
+import { add, cross, dot, length, rotate, scale, vector, type Quaternion, type Vector3 } from './vector'
 
-/** What the driver asks for, each from 0 to 1. */
-export interface Pedals {
+/** What the driver asks for. */
+export interface Controls {
+  /** 0 to 1, as are reverse, brake and handbrake. */
   forward: number
   reverse: number
   brake: number
+  handbrake: number
+  /** -1 (full right lock) to 1 (full left lock). */
+  steer: number
 }
 
 export interface WheelState {
   /** Wheel centre relative to the centre of gravity, in the body's frame. */
   centre: Vector3
+  /**
+   * Radians about the body's up axis (+Y), positive towards the Sedan's left.
+   * The rear wheels stay at zero.
+   */
+  steerAngle: number
   /** Radians, positive rolling forwards. It accumulates and is not wrapped. */
   spinAngle: number
   /** rad/s */
@@ -24,6 +33,11 @@ export interface WheelState {
   load: number
   /** Slip ratio: positive when driving, negative when braking. */
   slip: number
+  /**
+   * Radians from where the wheel points to where its patch of ground is going,
+   * positive to the left.
+   */
+  slipAngle: number
 }
 
 export interface VehicleState {
@@ -41,9 +55,6 @@ const GROUND_HALF_SIZE = 20_000
 const AIR_DENSITY = 1.225
 /** Suspension length at rest. The springs' free length follows from it. */
 const STATIC_LENGTH = 0.3
-const TRACK = 1.6
-/** Radii of gyration in m, about the left, up and forward axes (pitch, yaw, roll). */
-const GYRATION = vector(1.3, 1.35, 0.65)
 /** Below this speed, in m/s, slip is measured against it instead of the ground speed. */
 const SLIP_REFERENCE_SPEED = 1
 /** Reverse drive fades out over this much speed, in m/s, below the reverse top speed. */
@@ -59,8 +70,11 @@ interface Wheel {
   spinSpeed: number
   suspensionLength: number
   load: number
+  steerAngle: number
+  /** The tyre's sideways force in the last step, in N, positive to its left. */
+  lateralForce: number
   /** Where the tyre touches the ground, or null in the air. */
-  contact: { point: Vector3; normal: Vector3; forward: Vector3 } | null
+  contact: { point: Vector3; normal: Vector3 } | null
 }
 
 /**
@@ -80,9 +94,9 @@ export function createVehicle(setup: Setup) {
         setup.mass,
         vector(0, 0, 0),
         vector(
-          setup.mass * GYRATION.x ** 2,
-          setup.mass * GYRATION.y ** 2,
-          setup.mass * GYRATION.z ** 2,
+          setup.mass * setup.pitchGyration ** 2,
+          setup.mass * setup.yawGyration ** 2,
+          setup.mass * setup.rollGyration ** 2,
         ),
         { x: 0, y: 0, z: 0, w: 1 },
       ),
@@ -103,7 +117,7 @@ export function createVehicle(setup: Setup) {
     return {
       front,
       mount: vector(
-        (i % 2 === 0 ? TRACK : -TRACK) / 2,
+        (i % 2 === 0 ? setup.trackWidth : -setup.trackWidth) / 2,
         STATIC_LENGTH + setup.wheelRadius - setup.cgHeight,
         front ? frontAxle : rearAxle,
       ),
@@ -114,18 +128,29 @@ export function createVehicle(setup: Setup) {
       spinSpeed: 0,
       suspensionLength: STATIC_LENGTH,
       load: 0,
+      steerAngle: 0,
+      lateralForce: 0,
       contact: null,
     }
   })
 
   const forwardSpeed = () => dot(body.linvel(), rotate(body.rotation(), vector(0, 0, 1)))
 
+  /**
+   * A front wheel's angle for the steering input. The two point at the same
+   * turning centre on the rear axle's line (Ackermann), so the inner one turns
+   * further.
+   */
+  function steerAngle(steer: number, side: number) {
+    const tangent = Math.tan(steer * setup.maxSteerAngle)
+    return Math.atan(tangent / (1 - (side * tangent * setup.trackWidth) / (2 * setup.wheelbase)))
+  }
+
   /** Casts each wheel's ray and works out the suspension force it now carries. */
   function senseGround() {
     const orientation = body.rotation()
     const position = body.translation()
     const up = rotate(orientation, vector(0, 1, 0))
-    const nose = rotate(orientation, vector(0, 0, 1))
     for (const wheel of wheels) {
       const mount = add(position, rotate(orientation, wheel.mount))
       const reach = wheel.freeLength + setup.wheelRadius
@@ -144,32 +169,54 @@ export function createVehicle(setup: Setup) {
         wheel.springRate * (wheel.freeLength - wheel.suspensionLength) -
           wheel.damperRate * extensionSpeed,
       )
-      const flat = add(nose, scale(normal, -dot(nose, normal)))
-      wheel.contact = {
-        point: add(mount, scale(up, -timeOfImpact)),
-        normal,
-        forward: scale(flat, 1 / length(flat)),
-      }
+      wheel.contact = { point: add(mount, scale(up, -timeOfImpact)), normal }
     }
   }
 
+  /** The directions along the ground in which a wheel rolls and to its left. */
+  function heading(wheel: Wheel, normal: Vector3) {
+    const nose = rotate(
+      body.rotation(),
+      vector(Math.sin(wheel.steerAngle), 0, Math.cos(wheel.steerAngle)),
+    )
+    const flat = add(nose, scale(normal, -dot(nose, normal)))
+    const forward = scale(flat, 1 / length(flat))
+    return { forward, left: cross(normal, forward) }
+  }
+
+  /**
+   * How much speed a newton at this contact takes off the body in one step, in
+   * m/s, when all four wheels push at once. Pushing together, sideways, they
+   * also roll the body; pushing against each other they yaw it. The larger of
+   * the two is taken, which errs on the calm side.
+   */
+  function giveway(point: Vector3, direction: Vector3) {
+    const orientation = body.rotation()
+    const arm = add(point, scale(body.translation(), -1))
+    const up = rotate(orientation, vector(0, 1, 0))
+    const sideways = dot(direction, rotate(orientation, vector(1, 0, 0)))
+    const roll = (sideways * dot(arm, up)) / setup.rollGyration
+    const yaw = dot(cross(arm, direction), up) / setup.yawGyration
+    return (STEP * 4 * Math.max(1 + roll ** 2, yaw ** 2)) / setup.mass
+  }
+
   /** Drive torque on each rear wheel, in N·m. */
-  function driveTorque(pedals: Pedals) {
+  function driveTorque(controls: Controls) {
     const rearSpin = (wheels[2]!.spinSpeed + wheels[3]!.spinSpeed) / 2
     const wheelPower = setup.enginePower * (1 - setup.drivetrainLoss)
     const surfaceSpeed = Math.abs(rearSpin * setup.wheelRadius)
     const available = Math.min(setup.driveForceCap, wheelPower / surfaceSpeed)
     const reverseRoom = (setup.reverseTopSpeed + forwardSpeed()) / REVERSE_FADE
-    const reverse = pedals.reverse * Math.min(1, Math.max(0, reverseRoom))
-    return (available * (pedals.forward - reverse) * setup.wheelRadius) / 2
+    const reverse = controls.reverse * Math.min(1, Math.max(0, reverseRoom))
+    return (available * (controls.forward - reverse) * setup.wheelRadius) / 2
   }
 
   /**
-   * Turns one wheel over a step and returns the force the ground gives its tyre
-   * along the contact's forward direction. The brake opposes spin and can hold
-   * the wheel still, but never turns it backwards.
+   * Turns one wheel over a step and returns the force the ground gives its tyre,
+   * forwards and to the left. The brake opposes spin and can hold the wheel
+   * still, but never turns it backwards.
    */
-  function spinWheel(wheel: Wheel, drive: number, brake: number): number {
+  function spinWheel(wheel: Wheel, drive: number, brake: number) {
     const inertia = setup.wheelInertia
     const radius = setup.wheelRadius
     const stopping = drive + (inertia * wheel.spinSpeed) / STEP
@@ -177,53 +224,70 @@ export function createVehicle(setup: Setup) {
     if (!contact) {
       wheel.spinSpeed =
         (Math.sign(stopping) * Math.max(0, Math.abs(stopping) - brake) * STEP) / inertia
-      return 0
+      wheel.lateralForce = 0
+      return { longitudinal: 0, lateral: 0 }
     }
 
-    const speed = dot(body.velocityAtPoint(contact.point), contact.forward)
-    // Each wheel is taken to move a quarter of the mass.
-    const carGiveway = (STEP * 4) / setup.mass
-    const tyre = (slipSpeed: number, giveway: number) =>
+    const { forward, left } = heading(wheel, contact.normal)
+    const velocity = body.velocityAtPoint(contact.point)
+    const speed = dot(velocity, forward)
+    const carGiveway = giveway(contact.point, forward)
+    const sideGiveway = giveway(contact.point, left)
+    // The last step's sideways force is added back, so that in a steady corner
+    // the force matches the slip the tyre really has, not the slip a step on.
+    const sideways = {
+      slipSpeed: -dot(velocity, left) + sideGiveway * wheel.lateralForce,
+      giveway: sideGiveway,
+      grip: wheel.front ? setup.frontCorneringGrip : 1,
+    }
+    const tyre = (slipSpeed: number, rollingGiveway: number) =>
       solveTyreForce(
-        slipSpeed,
-        giveway,
+        { slipSpeed, giveway: rollingGiveway },
+        sideways,
         Math.max(Math.abs(speed), SLIP_REFERENCE_SPEED),
         setup.peakGrip * wheel.load,
         setup.peakSlipRatio,
+        setup.peakSlipAngle,
         setup.tyreShape,
       )
 
     // First see whether the brake can hold the wheel still.
-    const lockedForce = tyre(-speed, carGiveway)
-    const holding = stopping - lockedForce * radius
+    const locked = tyre(-speed, carGiveway)
+    const holding = stopping - locked.longitudinal * radius
     if (Math.abs(holding) <= brake) {
       wheel.spinSpeed = 0
-      return lockedForce
+      wheel.lateralForce = locked.lateral
+      return locked
     }
     const torque = drive - Math.sign(holding) * brake
     const force = tyre(
       (wheel.spinSpeed + (STEP * torque) / inertia) * radius - speed,
       carGiveway + (STEP * radius ** 2) / inertia,
     )
-    wheel.spinSpeed += (STEP * (torque - force * radius)) / inertia
+    wheel.spinSpeed += (STEP * (torque - force.longitudinal * radius)) / inertia
+    wheel.lateralForce = force.lateral
     return force
   }
 
-  function step(pedals: Pedals) {
+  function step(controls: Controls) {
     body.resetForces(true)
     body.resetTorques(true)
 
-    const rearDrive = driveTorque(pedals)
+    const rearDrive = driveTorque(controls)
     for (const wheel of wheels) {
       const share = wheel.front ? setup.brakeFrontShare : 1 - setup.brakeFrontShare
-      const brake = (pedals.brake * setup.brakeTorque * share) / 2
+      const handbrake = wheel.front ? 0 : controls.handbrake * setup.handbrakeTorque
+      const brake = (controls.brake * setup.brakeTorque * share + handbrake) / 2
+      const side = Math.sign(wheel.mount.x)
+      wheel.steerAngle = wheel.front ? steerAngle(controls.steer, side) : 0
       const tyreForce = spinWheel(wheel, wheel.front ? 0 : rearDrive, brake)
       wheel.spinAngle += wheel.spinSpeed * STEP
 
       const { contact } = wheel
       if (!contact) continue
+      const { forward, left } = heading(wheel, contact.normal)
       // Rolling resistance stops the wheel's patch of ground, never pushes it back.
-      const speed = dot(body.velocityAtPoint(contact.point), contact.forward)
+      const speed = dot(body.velocityAtPoint(contact.point), forward)
       const rolling =
         -Math.sign(speed) *
         Math.min(
@@ -231,7 +295,10 @@ export function createVehicle(setup: Setup) {
           (Math.abs(speed) * setup.mass) / (4 * STEP),
         )
       body.addForceAtPoint(
-        add(scale(contact.normal, wheel.load), scale(contact.forward, tyreForce + rolling)),
+        add(
+          scale(contact.normal, wheel.load),
+          add(scale(forward, tyreForce.longitudinal + rolling), scale(left, tyreForce.lateral)),
+        ),
         contact.point,
         true,
       )
@@ -254,17 +321,24 @@ export function createVehicle(setup: Setup) {
       forwardSpeed: forwardSpeed(),
       wheels: wheels.map((wheel) => {
         const { contact } = wheel
-        const speed = contact ? dot(body.velocityAtPoint(contact.point), contact.forward) : 0
+        let speed = 0
+        let sideSpeed = 0
+        if (contact) {
+          const { forward, left } = heading(wheel, contact.normal)
+          const velocity = body.velocityAtPoint(contact.point)
+          speed = dot(velocity, forward)
+          sideSpeed = dot(velocity, left)
+        }
+        const reference = Math.max(Math.abs(speed), SLIP_REFERENCE_SPEED)
         return {
           centre: add(wheel.mount, vector(0, -wheel.suspensionLength, 0)),
+          steerAngle: wheel.steerAngle,
           spinAngle: wheel.spinAngle,
           spinSpeed: wheel.spinSpeed,
           suspensionLength: wheel.suspensionLength,
           load: wheel.load,
-          slip: contact
-            ? (wheel.spinSpeed * setup.wheelRadius - speed) /
-              Math.max(Math.abs(speed), SLIP_REFERENCE_SPEED)
-            : 0,
+          slip: contact ? (wheel.spinSpeed * setup.wheelRadius - speed) / reference : 0,
+          slipAngle: Math.atan2(sideSpeed, reference),
         }
       }),
     }
