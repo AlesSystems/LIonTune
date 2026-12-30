@@ -56,14 +56,15 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   cgHeight: 0.5,
   dragArea: 0.65,
   rollingResistance: 0.012,
-  // About 1.5 Hz ride frequency and a damping ratio just under 0.5.
-  frontSpringRate: 35_000,
-  rearSpringRate: 32_000,
-  frontDamperRate: 3600,
-  rearDamperRate: 3250,
+  // About 1.8 Hz ride frequency and a damping ratio of 0.6: firm enough that
+  // the rear stays loaded when braking starts straight from full throttle.
+  frontSpringRate: 50_000,
+  rearSpringRate: 46_000,
+  frontDamperRate: 5300,
+  rearDamperRate: 4900,
   wheelRadius: 0.31,
   wheelInertia: 1.2,
   // Full pedal asks for just under Peak grip, with weight transferred forwards.
-  brakeTorque: 4400,
-  brakeFrontShare: 0.705,
+  brakeTorque: 4340,
+  brakeFrontShare: 0.71,
 })

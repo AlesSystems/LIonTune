@@ -138,6 +138,22 @@ test('full braking from 100 km/h stops in 40 to 45 m without locking a wheel', a
   expect(worstSlip).toBeGreaterThan(-setup.peakSlipRatio)
 })
 
+test.each([20, 30, 50, 100, 150])(
+  'braking straight from full throttle at %i km/h keeps every wheel within Peak grip',
+  async (kmh) => {
+    const session = await createDriveSession()
+    let snapshot = driveUntil(session, accelerate, (s) => s.forwardSpeed >= kmh / 3.6)
+    // Slip means little once the Sedan is all but stopped.
+    while (snapshot.forwardSpeed > 1) {
+      snapshot = step(session, brake)
+      for (const wheel of snapshot.wheels) {
+        expect(wheel.spinSpeed).toBeGreaterThan(0)
+        expect(wheel.slip).toBeGreaterThan(-setup.peakSlipRatio)
+      }
+    }
+  },
+)
+
 test('braking moves load to the front by mass × deceleration × height ÷ wheelbase', async () => {
   const session = await createDriveSession()
   driveUntil(session, accelerate, (s) => s.forwardSpeed >= HUNDRED)
@@ -157,8 +173,8 @@ test('braking moves load to the front by mass × deceleration × height ÷ wheel
   const drag = 0.5 * AIR_DENSITY * setup.dragArea * meanSpeed ** 2
   const expected = ((setup.mass * deceleration - drag) * setup.cgHeight) / setup.wheelbase
   const gain = frontLoad - setup.mass * G * setup.frontWeightShare
-  // Diving 1.5° also shifts the centre of gravity about 13 mm towards the
-  // front wheels, about 3 % of the gain, which the formula leaves out.
+  // Diving 1.1° also shifts the centre of gravity about 9 mm towards the
+  // front wheels, about 2 % of the gain, which the formula leaves out.
   expect(Math.abs(gain - expected)).toBeLessThan(expected * 0.05)
 })
 

@@ -12,6 +12,14 @@ const KEYS: Record<string, keyof HeldControls> = {
 export function createKeyboard(): () => HeldControls {
   const down = new Set<string>()
 
+  // macOS browsers report no release for a letter let go while Cmd is held, so
+  // forget every key when Cmd goes down or up.
+  const clearOnMeta = (event: KeyboardEvent) => {
+    if (event.key === 'Meta') down.clear()
+  }
+  window.addEventListener('keydown', clearOnMeta)
+  window.addEventListener('keyup', clearOnMeta)
+
   window.addEventListener('keydown', (event) => {
     if (!Object.hasOwn(KEYS, event.code)) return
     // Leave browser shortcuts such as Cmd+R alone.
