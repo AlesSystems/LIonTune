@@ -244,6 +244,19 @@ test('pressing accelerate at low engine speed changes down by two gears', async 
   expect(changes(kicked).map(({ after }) => after.gear)).toEqual([2])
 })
 
+// Speeds just under the one it changed up at, where the lower gear pulls a third
+// to a half harder.
+test.each([
+  [28, 19, 2],
+  [37, 28, 3],
+])('at %i m/s, lifting off to %i and pressing accelerate again brings gear %i back', async (from, to, gear) => {
+  const session = await open()
+  driveUntil(session, accelerate, (s) => s.forwardSpeed >= from)
+  const lifted = driveUntil(session, none, (s) => s.forwardSpeed <= to)
+  expect(lifted.gear).toBe(gear + 1)
+  expect(drive(session, accelerate, 0.5).gear).toBe(gear)
+})
+
 test.each([
   ['lifting off', none],
   ['braking', brake],

@@ -8,8 +8,8 @@ const LOW_SPEED = fromRpm(1400)
 /** With the pedal down, only if the engine lands this far under the lower gear's Shift point. */
 const CHANGE_DOWN_MARGIN = 0.9
 /**
- * After changing up, the pedal doesn't bring a lower gear back until the road
- * speed has changed by this share. Otherwise a spinning inside wheel, which
+ * After changing up, a pedal still held doesn't bring a lower gear back until the
+ * road speed has changed by this share. Otherwise a spinning inside wheel, which
  * makes it change up and then stops spinning, would send it back and forth.
  */
 const ROAD_SPEED_CHANGE = 0.25
@@ -42,7 +42,7 @@ export function createAutomatic(setup: Setup) {
       tyrePush,
   )
 
-  /** Road speed at the last change up, or null once it has changed enough. */
+  /** Road speed at the last change up, or null once it has changed enough or the pedal is up. */
   let changedUpAt: number | null = null
 
   /**
@@ -51,7 +51,10 @@ export function createAutomatic(setup: Setup) {
    * that rear wheels locked by the handbrake don't pick 1st at speed.
    */
   return function nextGear(gear: number, pressed: boolean, { driven, fastest, road }: Rolling) {
-    if (changedUpAt !== null && Math.abs(road - changedUpAt) > ROAD_SPEED_CHANGE * changedUpAt) {
+    if (
+      changedUpAt !== null &&
+      (!pressed || Math.abs(road - changedUpAt) > ROAD_SPEED_CHANGE * changedUpAt)
+    ) {
       changedUpAt = null
     }
 
