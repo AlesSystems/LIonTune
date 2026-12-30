@@ -203,13 +203,17 @@ export function createVehicle(setup: Setup) {
     return (STEP * 4 * Math.max(1 + roll ** 2, yaw ** 2)) / setup.mass
   }
 
-  /** Drive torque on each rear wheel, in N·m. */
-  function driveTorque(controls: Controls) {
+  /**
+   * Drive torque on one rear wheel, in N·m. Reverse fades by how fast that
+   * wheel's surface already runs backwards, so neither wheel spins far past the
+   * reverse top speed.
+   */
+  function driveTorque(controls: Controls, wheel: Wheel) {
     const rearSpin = (wheels[2]!.spinSpeed + wheels[3]!.spinSpeed) / 2
     const wheelPower = setup.enginePower * (1 - setup.drivetrainLoss)
     const surfaceSpeed = Math.abs(rearSpin * setup.wheelRadius)
     const available = Math.min(setup.driveForceCap, wheelPower / surfaceSpeed)
-    const reverseRoom = (setup.reverseTopSpeed + forwardSpeed()) / REVERSE_FADE
+    const reverseRoom = (setup.reverseTopSpeed + wheel.spinSpeed * setup.wheelRadius) / REVERSE_FADE
     const reverse = controls.reverse * Math.min(1, Math.max(0, reverseRoom))
     return (available * (controls.forward - reverse) * setup.wheelRadius) / 2
   }
@@ -276,14 +280,15 @@ export function createVehicle(setup: Setup) {
     body.resetForces(true)
     body.resetTorques(true)
 
-    const rearDrive = driveTorque(controls)
-    for (const wheel of wheels) {
+    // Both torques come from the spin speeds at the start of the step.
+    const drive = wheels.map((wheel) => (wheel.front ? 0 : driveTorque(controls, wheel)))
+    for (const [i, wheel] of wheels.entries()) {
       const share = wheel.front ? setup.brakeFrontShare : 1 - setup.brakeFrontShare
       const handbrake = wheel.front ? 0 : controls.handbrake * setup.handbrakeTorque
       const brake = (controls.brake * setup.brakeTorque * share + handbrake) / 2
       const side = Math.sign(wheel.mount.x)
       wheel.steerAngle = wheel.front ? steerAngle(controls.steer, side) : 0
-      const tyreForce = spinWheel(wheel, wheel.front ? 0 : rearDrive, brake)
+      const tyreForce = spinWheel(wheel, drive[i]!, brake)
       wheel.spinAngle += wheel.spinSpeed * STEP
 
       const { contact } = wheel

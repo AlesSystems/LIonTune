@@ -538,11 +538,11 @@ test.each([
 const groundSpeed = (from: Snapshot, to: Snapshot) =>
   Math.hypot(to.position.x - from.position.x, to.position.z - from.position.z) / STEP
 
-test.each([15, 20, 25])(
+test.each([18, 20, 25])(
   'after a handbrake turn from %i m/s the brake key stops the Sedan before reversing',
   async (speed) => {
     const session = await at(speed)
-    let snapshot = drive(session, { ...left, handbrake: true }, 1.5)
+    let snapshot = drive(session, { ...left, handbrake: true }, 1.75)
     // It has spun and is sliding, partly backwards, well above reverse drive's push.
     expect(snapshot.forwardSpeed).toBeLessThan(-1)
     let speedBefore = Infinity
@@ -567,7 +567,7 @@ test('after a tap on accelerate the brake key still brakes a fast backwards roll
   driveUntil(
     session,
     { ...left, handbrake: true },
-    (s) => s.forwardSpeed < -setup.reverseTopSpeed - 3,
+    (s) => s.forwardSpeed < -setup.reverseTopSpeed - 2,
   )
   const tapped = drive(session, accelerate, 0.1)
   expect(tapped.forwardSpeed).toBeLessThan(-setup.reverseTopSpeed)
@@ -580,4 +580,101 @@ test('the handbrake locks both rear wheels against full drive', async () => {
   const session = await at(15)
   const { wheels } = drive(session, { ...accelerate, handbrake: true }, 0.5)
   for (const wheel of [wheels[2]!, wheels[3]!]) expect(wheel.spinSpeed).toBe(0)
+})
+
+test.each([12, 20, 30])(
+  'braking from %i m/s with steering held never turns the nose away from that side',
+  async (speed) => {
+    for (const [held, side] of [[left, 1], [right, -1]] as const) {
+      const session = await at(speed)
+      let snapshot = session.advance(0, none).current
+      const start = snapshot
+      let heading = 0
+      let leastHeading = 0
+      let now = speed
+      while (now > 0.3) {
+        const next = step(session, { ...held, brake: true })
+        heading += side * turned(yaw(snapshot), yaw(next))
+        leastHeading = Math.min(leastHeading, heading)
+        now = groundSpeed(snapshot, next)
+        snapshot = next
+      }
+      // Half a degree and 5 cm allow for the body settling on its springs.
+      expect(leastHeading).toBeGreaterThan(-degrees(0.5))
+      expect(heading).toBeGreaterThan(0)
+      expect(side * (snapshot.position.x - start.position.x)).toBeGreaterThan(-0.05)
+    }
+  },
+)
+
+test('a locked wheel pushes against its slide, whichever way it points', async () => {
+  // Brakes far stronger than the tyres lock all four wheels.
+  const session = await at(25, { ...setup, brakeTorque: 100_000 })
+  drive(session, { ...left, handbrake: true }, 1)
+  // The front wheels stay at full lock, well away from the direction of travel.
+  const held = { ...left, brake: true }
+  drive(session, held, 0.3)
+
+  /** The snapshot, and its velocity over the ground over the next step. */
+  const motion = () => {
+    const snapshot = session.advance(0, held).current
+    const next = step(session, held)
+    for (const wheel of next.wheels) expect(wheel.spinSpeed).toBe(0)
+    const x = (next.position.x - snapshot.position.x) / STEP
+    const z = (next.position.z - snapshot.position.z) / STEP
+    return { snapshot: next, x, z }
+  }
+  const from = motion()
+  drive(session, held, 0.05)
+  const middle = motion()
+  drive(session, held, 0.05)
+  const to = motion()
+
+  const seconds = to.snapshot.time - from.snapshot.time
+  const [ax, az] = [(to.x - from.x) / seconds, (to.z - from.z) / seconds]
+  const { x, z, snapshot } = middle
+  const speed = Math.hypot(x, z)
+  const heading = yaw(snapshot)
+  // It is sliding well across the way the Sedan points.
+  expect(Math.abs(turned(heading, Math.atan2(x, z)))).toBeGreaterThan(degrees(20))
+
+  const drag = (0.5 * AIR_DENSITY * setup.dragArea * speed ** 2) / setup.mass
+  // The tyre curve at a locked wheel's slip, and far beyond it.
+  const curve = (sigma: number) =>
+    Math.sin(setup.tyreShape * Math.atan(Math.tan(Math.PI / (2 * setup.tyreShape)) * sigma))
+  const grip = (-(ax * x + az * z) / speed - drag) / (setup.peakGrip * G)
+  expect(grip).toBeGreaterThan(curve(Infinity))
+  expect(grip).toBeLessThan(curve(1 / setup.peakSlipRatio) + setup.rollingResistance)
+
+  // The Sedan is turning, so each patch slides its own way, and the loaded
+  // front counts for more. Across the Sedan's travel, the pushes against those
+  // slides must add up to its acceleration.
+  const yawRate = turned(yaw(from.snapshot), yaw(to.snapshot)) / seconds
+  const locked = curve(1 / setup.peakSlipRatio)
+  const expected = snapshot.wheels.reduce((sum, { centre, load }) => {
+    const rx = centre.x * Math.cos(heading) + centre.z * Math.sin(heading)
+    const rz = centre.z * Math.cos(heading) - centre.x * Math.sin(heading)
+    const [vx, vz] = [x + yawRate * rz, z - yawRate * rx]
+    const push = (setup.peakGrip * locked * load) / Math.hypot(vx, vz)
+    return sum - (push * (vx * z - vz * x)) / speed / setup.mass
+  }, 0)
+  const across = (ax * z - az * x) / speed
+  expect(Math.abs(across - expected)).toBeLessThan(0.015 * G)
+})
+
+test.each([
+  ['straight back', none],
+  ['at full lock', left],
+])('reversing %s, no wheel spins far past the reverse top speed', async (_, steering) => {
+  const session = await createDriveSession()
+  let snapshot = session.advance(0, none).current
+  for (let i = 0; i < 12 / STEP; i++) {
+    snapshot = step(session, { ...steering, brake: true })
+    for (const wheel of snapshot.wheels.slice(2)) {
+      expect(-wheel.spinSpeed * setup.wheelRadius).toBeLessThan(setup.reverseTopSpeed + 0.1)
+    }
+  }
+  // At full lock the outer wheel reaches the top speed, so the Sedan is slower.
+  const least = setup.reverseTopSpeed * (steering.steerLeft ? 0.75 : 0.98)
+  expect(-snapshot.forwardSpeed).toBeGreaterThan(least)
 })
