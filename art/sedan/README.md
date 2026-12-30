@@ -15,6 +15,8 @@ Use the repository's supported Node version and install the locked dependencies 
 
 The preview uses local Three.js modules, a procedural room for reflections and a generated contact shadow. After dependency installation the local server needs no internet connection. This preview adds no service worker or offline cache to the game.
 
+For a standalone review file, run `node preview/sedan/offline.mjs /tmp/LIonTune-Concept-01.html` with a fresh destination. This bundles only the inspector, including the GLB and licence notices. Open the saved file in a WebGL 2 browser that permits local HTML.
+
 ## Rebuild or edit
 
 From the repository root with Blender 4.3.2 and its bundled Python, NumPy and glTF importer/exporter, run
@@ -65,6 +67,18 @@ car
                 ├── spokes_*
                 └── disc_*
 ```
+
+## Export and review measurements
+
+| Metric | Result |
+| --- | --- |
+| GLB | 2,575,832 bytes, one embedded image, 58 nodes |
+| Geometry | 130,378 triangles counting all four wheel instances |
+| Hero colour pass | 65 draw calls and 133,614 submitted triangles |
+| Standalone inspector | 4,241,053 bytes with Three.js and the model embedded |
+| Blender 4.3.2 generator | 3.12 s for the export, 6.30 s on a repeat under concurrent load |
+
+Times are cloud observations from script entry through export. The repeat produced identical GLB bytes. The browser counters exclude the floor and shadow passes and count both faces of transparent materials. Only the paint uses the physical clearcoat extension. Camera culling can change the totals.
 
 ## Handoff
 

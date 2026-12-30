@@ -79,8 +79,11 @@ def material(name, rgb, roughness=0.4, metallic=0, alpha=1, coat=0, glow=0):
     b.inputs["Base Color"].default_value = (*linear, 1)
     b.inputs["Metallic"].default_value = metallic
     b.inputs["Roughness"].default_value = roughness
-    b.inputs["Coat Weight"].default_value = coat
-    b.inputs["Coat Roughness"].default_value = 0.16
+    # Setting roughness alone emits a clearcoat extension. Restrict it to
+    # the paint so GLTFLoader can use MeshStandardMaterial on the trim.
+    if coat:
+        b.inputs["Coat Weight"].default_value = coat
+        b.inputs["Coat Roughness"].default_value = 0.16
     b.inputs["Alpha"].default_value = alpha
     if glow:
         b.inputs["Emission Color"].default_value = (*linear, 1)
