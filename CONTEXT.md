@@ -41,12 +41,20 @@ The panel beside the drive where the player changes the Setup. The drive carries
 _Avoid_: Workshop, settings, tuning menu
 
 **Live adjustment**:
-A change to a single value in the Garage, which takes effect on the Sedan where it is, even at speed. It never causes a Reset.
+A change to a single value in the Garage, which takes effect on the Sedan where it is, even at speed. It never causes a Reset, unlike loading a Setup.
 _Avoid_: Hot reload, tweak
 
 **Saved setup**:
 A Setup the player has named and kept in their browser. Loading one Resets the Sedan.
 _Avoid_: Save slot, profile, preset
+
+**Back to stock**:
+Returning one control, or a whole group of controls, in the Garage to the Stock setup's values. It is a Live adjustment and leaves the Sedan where it is.
+_Avoid_: Reset (that moves the Sedan to its starting point), undo, defaults
+
+**Torque curve**:
+How the engine's torque rises and falls with RPM. Tuning moves its peak towards low or high RPM without changing how high the peak is, so a later peak gives more power but a weaker pull at low RPM.
+_Avoid_: Power curve, engine map
 
 **Ready-made setup**:
 One of the five fixed setups picked in the Developer panel to compare drives before the garage exists. Picking one Resets the Sedan.
