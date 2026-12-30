@@ -18,6 +18,9 @@ const none: HeldControls = {
   steerRight: false,
   handbrake: false,
   reset: false,
+  shiftUp: false,
+  shiftDown: false,
+  switchMode: false,
 }
 const accelerate: HeldControls = { ...none, accelerate: true }
 const brake: HeldControls = { ...none, brake: true }
@@ -406,7 +409,7 @@ test('lifting off while the clutch still slips gives no push', async () => {
   let most = 0
   for (const s of lifted.slice(1)) {
     most +=
-      (Math.max(0, s.engineTorque) * overall(setup, 1) * (1 - setup.drivetrainLoss) * STEP) /
+      (Math.max(0, s.engineTorque) * overall(setup, 1) * (1 - setup.drivetrainLoss.RWD) * STEP) /
       setup.wheelRadius /
       setup.mass
   }
@@ -434,7 +437,7 @@ function engineBrakingDeceleration(values: Setup, gear: number, speed: number) {
   const ratio = overall(values, gear)
   const r = values.wheelRadius
   // Losses add to the braking, and to the engine inertia the wheels spin down.
-  const efficiency = 1 - values.drivetrainLoss
+  const efficiency = 1 - values.drivetrainLoss.RWD
   const braking = engineBrakingTorque(values, (speed / r) * ratio)
   const force = (braking * ratio) / efficiency / r + resistance(values, speed)
   const mass = coastingMass(values) + (values.engineInertia * ratio ** 2) / efficiency / r ** 2
@@ -480,7 +483,7 @@ async function inThird(values: Setup, speed: number) {
   const middle = run[run.length >> 1]!.forwardSpeed
   const ratio = overall(values, 3)
   const r = values.wheelRadius
-  const efficiency = 1 - values.drivetrainLoss
+  const efficiency = 1 - values.drivetrainLoss.RWD
   const force = (fullTorque(values, (middle / r) * ratio) * ratio * efficiency) / r
   const mass = coastingMass(values) + (efficiency * values.engineInertia * ratio ** 2) / r ** 2
   return { measured: acceleration(run), expected: (force - resistance(values, middle)) / mass }
@@ -544,7 +547,7 @@ test('the engine idles at its idle speed', async () => {
 })
 
 test.each([1, 0.6])('power delivery of %f limits torque in 1st and 2nd', async (powerDelivery) => {
-  const run = record(await open({ ...setup, powerDelivery }), accelerate, 25)
+  const run = record(await open({ ...setup, powerDelivery }), accelerate, 70)
   const share = [powerDelivery, (powerDelivery + 1) / 2, 1, 1, 1]
   const gears = new Set<number>()
   for (let i = Math.round(2 / STEP); i < run.length; i++) {
@@ -556,7 +559,7 @@ test.each([1, 0.6])('power delivery of %f limits torque in 1st and 2nd', async (
       4,
     )
   }
-  expect(gears).toEqual(new Set([1, 2, 3, 4]))
+  expect(gears).toEqual(new Set([1, 2, 3, 4, 5]))
 })
 
 test('very little power delivery changes up out of 1st as soon as the clutch closes', async () => {

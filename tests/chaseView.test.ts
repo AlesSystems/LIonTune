@@ -16,6 +16,9 @@ const none: HeldControls = {
   steerRight: false,
   handbrake: false,
   reset: false,
+  shiftUp: false,
+  shiftDown: false,
+  switchMode: false,
 }
 const level = { yaw: 0, pitch: 0 }
 /** The chase view's turning cap, in rad/s. */
