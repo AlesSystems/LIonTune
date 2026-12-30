@@ -61,13 +61,22 @@ function mostPush(setup: Setup) {
   )
 }
 
-export function createAutomatic(setup: Setup, steadyBoost: SteadyBoost) {
-  const points = shiftPoints(setup, steadyBoost)
+export function createAutomatic(initial: Setup, steadyBoost: SteadyBoost) {
+  let setup = initial
+  let points: number[] = []
+  let tyrePush = 0
+  let efficiency = 0
+  /** Takes other values, and keeps what it remembers of the drive. */
+  function adjust(next: Setup) {
+    setup = next
+    points = shiftPoints(setup, steadyBoost)
+    tyrePush = mostPush(setup)
+    efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
+  }
+  adjust(initial)
   /** Turns of the engine for each turn of the driven wheels. */
   const overall = (gear: number) => setup.gearRatios[gear - 1]! * setup.finalDrive
 
-  const tyrePush = mostPush(setup)
-  const efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
   /**
    * What cornering leaves of that push, in N: the tyres share Peak grip between
    * pushing and turning.
@@ -124,7 +133,7 @@ export function createAutomatic(setup: Setup, steadyBoost: SteadyBoost) {
    * driven wheels, so wheelspin counts. It changes down by the fastest wheel, so
    * that rear wheels locked by the handbrake don't pick 1st at speed.
    */
-  return function nextGear(gear: number, pressed: boolean, rolling: Rolling) {
+  function nextGear(gear: number, pressed: boolean, rolling: Rolling) {
     const { driven, fastest, road, cornering } = rolling
     const enough = Math.max(LEAST_ROAD_SPEED_CHANGE, ROAD_SPEED_CHANGE * (spunUpAt ?? 0))
     if (spunUpAt !== null && Math.abs(road - spunUpAt) > enough) spunUpAt = null
@@ -178,4 +187,6 @@ export function createAutomatic(setup: Setup, steadyBoost: SteadyBoost) {
     }
     return gear
   }
+
+  return Object.assign(nextGear, { adjust })
 }

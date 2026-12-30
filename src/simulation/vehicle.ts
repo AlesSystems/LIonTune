@@ -78,7 +78,8 @@ interface Wheel {
  * The Sedan and the ground under it. It starts at rest at the origin, facing
  * +Z, so its left is +X. Rapier moves the body; every other force is ours.
  */
-export function createVehicle(setup: Setup) {
+export function createVehicle(initial: Setup) {
+  let setup = initial
   const world = emptyWorld()
   const ground = world.createCollider(
     RAPIER.ColliderDesc.cuboid(GROUND_HALF_SIZE, 1, GROUND_HALF_SIZE).setTranslation(0, -1, 0),
@@ -390,6 +391,15 @@ export function createVehicle(setup: Setup) {
     }
   }
 
+  /**
+   * A Live adjustment: other values for the same drive. Only the engine, turbo and
+   * ECU are taken up: what the body and the wheels were built from stays.
+   */
+  function adjust(next: Setup) {
+    setup = next
+    powertrain.adjust(next)
+  }
+
   senseGround()
-  return { step, read, forwardSpeed, groundSpeed, free: () => world.free() }
+  return { step, read, adjust, forwardSpeed, groundSpeed, free: () => world.free() }
 }

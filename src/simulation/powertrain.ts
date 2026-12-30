@@ -8,7 +8,7 @@
  */
 import { createAutomatic, type Rolling } from './automatic'
 import { createDifferential, type Axle, type AxleStep } from './differential'
-import { allowedShare, boosted, peakTorque, torquePerVolume } from './engine'
+import { allowedShare, boosted, peakFigures, torquePerVolume } from './engine'
 import { ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
 import { createNearSearch, findRoot } from './rootFinder'
 import { frontShare, fromRpm, type Setup } from './setup'
@@ -68,12 +68,21 @@ export interface DrivenStep {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
-export function createPowertrain(setup: Setup) {
-  const { idleSpeed: idle, engineSpeedLimit: limit, engineInertia: inertia } = setup
+export function createPowertrain(initial: Setup) {
+  let setup = initial
+  const { idleSpeed: idle, engineInertia: inertia } = setup
   const turbo = createTurbo(setup)
   let nextGear = createAutomatic(setup, turbo.steady)
-  const capacity = CLUTCH_CAPACITY * peakTorque(setup, turbo.steady)
-  const efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
+  // What follows from the values, worked out again by a Live adjustment.
+  let limit = 0
+  let capacity = 0
+  let efficiency = 0
+  function derive() {
+    limit = setup.engineSpeedLimit
+    capacity = CLUTCH_CAPACITY * peakFigures(setup, turbo.steady).torque
+    efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
+  }
+  derive()
   const toFront = frontShare(setup)
   /** The front and then the rear, with the share of the torque each gets. */
   const axles = [toFront, 1 - toFront].map((share) => ({
@@ -119,9 +128,16 @@ export function createPowertrain(setup: Setup) {
     return press < 0 && gear > 1 && !overRevs ? gear - 1 : gear
   }
 
+  /**
+   * Only a lowered limit leaves the engine faster than the clutch ever lets it get.
+   * Its speed then falls from where it is, not to the limit in one step.
+   */
+  const overRevving = () => engineSpeed > OVER_REV * limit
+
   /** The engine on its own for a step, with the clutch open. */
   function freeRev() {
-    engineSpeed = clamp(engineSpeed + (STEP * engineTorque) / inertia, idle, limit)
+    const most = overRevving() ? engineSpeed : limit
+    engineSpeed = clamp(engineSpeed + (STEP * engineTorque) / inertia, idle, most)
   }
 
   /** The gear wanted now: by the direction of travel, the player or the Automatic. */
@@ -228,7 +244,8 @@ export function createPowertrain(setup: Setup) {
     if (shifting) {
       // No drive, while the engine is brought to the new gear's speed. With the
       // handbrake opening the clutch, the engine stays with the pedal instead.
-      if (handbrakeOpensClutch) freeRev()
+      // So does one past a lowered limit, if the new gear would leave it there too.
+      if (handbrakeOpensClutch || (overRevving() && driven * ratio > limit)) freeRev()
       else {
         engineSpeed += (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
         engineTorque = 0
@@ -267,9 +284,22 @@ export function createPowertrain(setup: Setup) {
       ? clutchSearch.find(excess, clutchTorque, -capacity, most)
       : findRoot(excess, clutchTorque, -capacity, most, TOLERANCE)
     // Never below idle: the engine can't stall.
-    engineSpeed = clamp(engineAfter(clutchTorque), idle, OVER_REV * limit)
+    const fastest = Math.max(OVER_REV * limit, engineSpeed)
+    engineSpeed = clamp(engineAfter(clutchTorque), idle, fastest)
     const { front, rear } = divide(axleTorque(clutchTorque))
     return { front: front.wheels, rear: rear.wheels }
+  }
+
+  /**
+   * Takes other engine, turbo and ECU values, and keeps everything that is moving.
+   * Gears and driven wheels are not taken up yet.
+   */
+  function adjust(next: Setup) {
+    setup = next
+    // The turbo first, as what follows from the values counts its boost.
+    turbo.adjust(setup)
+    derive()
+    nextGear.adjust(setup)
   }
 
   const read = (): PowertrainState => ({
@@ -281,5 +311,5 @@ export function createPowertrain(setup: Setup) {
     engineSpeedLimit: limit,
   })
 
-  return { step, read }
+  return { step, read, adjust }
 }

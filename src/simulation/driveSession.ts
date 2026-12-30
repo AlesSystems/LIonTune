@@ -1,4 +1,12 @@
 /** The one way into the simulation for the scene and the tests. */
+import {
+  allowedValues,
+  controls,
+  enginePeaks,
+  stockValues,
+  tunedSetup,
+  tunedValues,
+} from './controls'
 import { createPhysicsWorld, ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
 import { readyMadeSetups } from './readyMadeSetups'
 import { stockSetup, type Setup } from './setup'
@@ -6,6 +14,9 @@ import { distanceMarkers, hasLeft, testingGround, type TestingGround } from './t
 import { createVehicle, type Controls, type VehicleState } from './vehicle'
 
 export { distanceMarkers, readyMadeSetups, STEP, stockSetup, testingGround }
+export { allowedValues, controls, enginePeaks, stockValues, tunedSetup, tunedValues }
+export type { Control, ControlId, Group, TunedValues } from './controls'
+export type { PeakFigures } from './engine'
 export type { ReadyMadeSetup } from './readyMadeSetups'
 export type { Setup, TestingGround }
 export type { Drivetrain, TorquePoint } from './setup'
@@ -97,6 +108,8 @@ export async function createDriveSession(
     }
   }
   let drive = start()
+  /** A Live adjustment waiting for the next step. */
+  let waiting: Setup | null = null
   /** The player's choice, which a Reset keeps. */
   let mode: Mode = 'automatic'
   /** The press controls held at the last call, as each acts only when it goes down. */
@@ -163,6 +176,12 @@ export async function createDriveSession(
   }
 
   function step(held: HeldControls) {
+    // Before a Reset, so that the restart already has the new values.
+    if (waiting) {
+      values = waiting
+      waiting = null
+      drive.vehicle.adjust(values)
+    }
     if (pending.has('switchMode')) toggleMode()
     const shift = pending.has('shiftUp')
       ? pending.has('shiftDown') ? 0 : 1
@@ -195,11 +214,19 @@ export async function createDriveSession(
     /** Resets the Sedan with other values. The mode stays. */
     changeSetup(next: Readonly<Setup>) {
       values = copy(next)
+      waiting = null
       // A mode key still waiting for its step counts; the rest was for the old drive.
       if (pending.has('switchMode')) toggleMode()
       pending.clear()
       leftover = 0
       restart()
+    },
+    /**
+     * A Live adjustment: other values from the next step on, without a Reset. The
+     * last one before a step wins.
+     */
+    adjust(next: Readonly<Setup>) {
+      waiting = copy(next)
     },
     /** Runs the whole steps that fit in the time passed; the rest carries over. */
     advance(elapsedSeconds: number, held: HeldControls): Frame {

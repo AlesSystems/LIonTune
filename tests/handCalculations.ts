@@ -11,16 +11,21 @@ export const rpm = (value: number) => (value * Math.PI) / 30
 export const resistance = (values: Setup, speed: number) =>
   0.5 * AIR_DENSITY * values.dragArea * speed ** 2 + values.rollingResistance * values.mass * G
 
-/** Full-throttle torque in N·m at an engine speed, from the setup's curve. */
+/**
+ * Full-throttle torque in N·m at an engine speed, from the setup's curve: level
+ * below its first point, and past its last carrying on along the last section
+ * down to zero.
+ */
 export function fullTorque({ torqueCurve, displacement }: Setup, speed: number) {
   let torque = torqueCurve[0]!.torque
   for (let i = 1; i < torqueCurve.length; i++) {
     const [from, to] = [torqueCurve[i - 1]!, torqueCurve[i]!]
     if (speed <= from.speed) break
-    const along = Math.min(1, (speed - from.speed) / (to.speed - from.speed))
-    torque = from.torque + along * (to.torque - from.torque)
+    const along = (speed - from.speed) / (to.speed - from.speed)
+    const last = i === torqueCurve.length - 1
+    torque = from.torque + (last ? along : Math.min(1, along)) * (to.torque - from.torque)
   }
-  return torque * displacement
+  return Math.max(0, torque) * displacement
 }
 
 /**
