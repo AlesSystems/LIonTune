@@ -48,10 +48,21 @@ function expectSameDrive(a: DriveSession, b: DriveSession) {
 }
 
 describe('the Ready-made setups', () => {
-  test('are Stock and Turbo RWD with 1 bar and medium lag, and can’t be changed', () => {
-    expect(readyMadeSetups.map((choice) => choice.name)).toEqual(['Stock', 'Turbo RWD'])
+  test('are the five of the spec, in order, and can’t be changed', () => {
+    const turbo = { ...stockSetup, boostPressure: 100_000, turboLag: 0.5 }
+    expect(readyMadeSetups.map((choice) => choice.name)).toEqual([
+      'Stock',
+      'Turbo RWD',
+      'Turbo FWD',
+      'Turbo AWD',
+      'Turbo RWD, locked differential',
+    ])
     expect(named('Stock')).toEqual(stockSetup)
-    expect(named('Turbo RWD')).toEqual({ ...stockSetup, boostPressure: 100_000, turboLag: 0.5 })
+    expect(named('Turbo RWD')).toEqual(turbo)
+    expect(named('Turbo FWD')).toEqual({ ...turbo, drivetrain: 'FWD' })
+    expect(named('Turbo AWD')).toEqual({ ...turbo, drivetrain: 'AWD' })
+    expect(named('Turbo AWD').torqueSplit).toBe(0.4)
+    expect(named('Turbo RWD, locked differential')).toEqual({ ...turbo, differentialLock: 1 })
     expect(Object.isFrozen(readyMadeSetups)).toBe(true)
     for (const choice of readyMadeSetups) {
       expect([Object.isFrozen(choice), Object.isFrozen(choice.setup)]).toEqual([true, true])

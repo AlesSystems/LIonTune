@@ -409,7 +409,7 @@ test('lifting off while the clutch still slips gives no push', async () => {
   let most = 0
   for (const s of lifted.slice(1)) {
     most +=
-      (Math.max(0, s.engineTorque) * overall(setup, 1) * (1 - setup.drivetrainLoss) * STEP) /
+      (Math.max(0, s.engineTorque) * overall(setup, 1) * (1 - setup.drivetrainLoss.RWD) * STEP) /
       setup.wheelRadius /
       setup.mass
   }
@@ -437,7 +437,7 @@ function engineBrakingDeceleration(values: Setup, gear: number, speed: number) {
   const ratio = overall(values, gear)
   const r = values.wheelRadius
   // Losses add to the braking, and to the engine inertia the wheels spin down.
-  const efficiency = 1 - values.drivetrainLoss
+  const efficiency = 1 - values.drivetrainLoss.RWD
   const braking = engineBrakingTorque(values, (speed / r) * ratio)
   const force = (braking * ratio) / efficiency / r + resistance(values, speed)
   const mass = coastingMass(values) + (values.engineInertia * ratio ** 2) / efficiency / r ** 2
@@ -483,7 +483,7 @@ async function inThird(values: Setup, speed: number) {
   const middle = run[run.length >> 1]!.forwardSpeed
   const ratio = overall(values, 3)
   const r = values.wheelRadius
-  const efficiency = 1 - values.drivetrainLoss
+  const efficiency = 1 - values.drivetrainLoss.RWD
   const force = (fullTorque(values, (middle / r) * ratio) * ratio * efficiency) / r
   const mass = coastingMass(values) + (efficiency * values.engineInertia * ratio ** 2) / r ** 2
   return { measured: acceleration(run), expected: (force - resistance(values, middle)) / mass }

@@ -1,7 +1,7 @@
 /** The Automatic: which gear it wants, from the wheels, the road speed and the pedals. */
 import { allowedShare, peakTorque, shiftPoints, type SteadyBoost } from './engine'
 import { GRAVITY } from './physicsWorld'
-import { fromRpm, type Setup } from './setup'
+import { frontShare, fromRpm, type Setup } from './setup'
 
 /** With the pedal up, it changes down below this engine speed. */
 const LOW_SPEED = fromRpm(1400)
@@ -21,7 +21,7 @@ const SPUN_UP = 0.95
 const ROAD_SPEED_CHANGE = 0.25
 
 export interface Rolling {
-  /** The driven wheels' mean spin speed, in rad/s. */
+  /** The driven wheels' spin speed, each axle weighted by its share of the torque, in rad/s. */
   driven: number
   /** The fastest forward spin speed of all four wheels, in rad/s, or 0. */
   fastest: number
@@ -29,20 +29,36 @@ export interface Rolling {
   road: number
 }
 
+/**
+ * The most the driven tyres can push from a standstill, in N, weight transfer
+ * included: an axle reaches Peak grip once its share of the push exceeds what the
+ * weight left on it can give.
+ */
+function mostPush(setup: Setup) {
+  const weight = setup.mass * GRAVITY
+  const front = frontShare(setup)
+  /** The share of the push that moves from the front axle to the rear. */
+  const transfer = (setup.peakGrip * setup.cgHeight) / setup.wheelbase
+  const limit = (share: number, atRest: number, divisor: number) =>
+    share > 0 && divisor > 0 ? (setup.peakGrip * atRest) / divisor : Infinity
+  return Math.min(
+    limit(front, weight * setup.frontWeightShare, front + transfer),
+    limit(1 - front, weight * (1 - setup.frontWeightShare), 1 - front - transfer),
+  )
+}
+
 export function createAutomatic(setup: Setup, steadyBoost: SteadyBoost) {
   const points = shiftPoints(setup, steadyBoost)
   /** Turns of the engine for each turn of the driven wheels. */
   const overall = (gear: number) => setup.gearRatios[gear - 1]! * setup.finalDrive
 
-  // The most the rear tyres can push from a standstill, weight transfer included.
-  const rearWeight = setup.mass * GRAVITY * (1 - setup.frontWeightShare)
-  const tyrePush =
-    (setup.peakGrip * rearWeight) / (1 - (setup.peakGrip * setup.cgHeight) / setup.wheelbase)
+  const tyrePush = mostPush(setup)
+  const efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
   const peak = peakTorque(setup, steadyBoost)
   /** Whether a gear can pull without only spinning the wheels. */
   const grips = setup.gearRatios.map(
     (_, i) =>
-      (peak * allowedShare(setup, i + 1) * overall(i + 1) * (1 - setup.drivetrainLoss)) /
+      (peak * allowedShare(setup, i + 1) * overall(i + 1) * efficiency) /
         setup.wheelRadius <=
       tyrePush,
   )

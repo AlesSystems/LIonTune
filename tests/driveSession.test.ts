@@ -67,7 +67,7 @@ function driveUntil(
 function pointMassToHundred(values: Setup) {
   const h = 0.0005
   const { wheelRadius: r, engineInertia, idleSpeed, launchSpeed } = values
-  const efficiency = 1 - values.drivetrainLoss
+  const efficiency = 1 - values.drivetrainLoss.RWD
   const rolling = values.mass + (4 * values.wheelInertia) / r ** 2
   let [time, speed, throttle, engine, gear, coasting] = [0, 0, 0, idleSpeed, 0, 0]
   while (speed < HUNDRED) {
@@ -156,7 +156,7 @@ test('top speed is in 5th, where drive power equals drag and rolling losses', as
   const overall = setup.gearRatios[4]! * setup.finalDrive
   const engineSpeed = (speed: number) => (speed / setup.wheelRadius) * overall
   const force = (speed: number) =>
-    (fullTorque(setup, engineSpeed(speed)) * overall * (1 - setup.drivetrainLoss)) /
+    (fullTorque(setup, engineSpeed(speed)) * overall * (1 - setup.drivetrainLoss.RWD)) /
     setup.wheelRadius
   let low = 30
   let high = 80

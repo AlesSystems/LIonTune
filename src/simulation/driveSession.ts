@@ -8,7 +8,7 @@ import { createVehicle, type Controls, type VehicleState } from './vehicle'
 export { distanceMarkers, readyMadeSetups, STEP, stockSetup, testingGround }
 export type { ReadyMadeSetup } from './readyMadeSetups'
 export type { Setup, TestingGround }
-export type { TorquePoint } from './setup'
+export type { Drivetrain, TorquePoint } from './setup'
 export type { Area } from './testingGround'
 export type { Quaternion, Vector3 } from './vector'
 export type { WheelState } from './vehicle'
@@ -66,6 +66,7 @@ const copy = (setup: Readonly<Setup>): Setup => ({
   ...setup,
   torqueCurve: setup.torqueCurve.map((point) => ({ ...point })),
   gearRatios: [...setup.gearRatios],
+  drivetrainLoss: { ...setup.drivetrainLoss },
 })
 
 export async function createDriveSession(

@@ -78,7 +78,8 @@ export function DeveloperPanel({ readout, setups }: { readout: Readout; setups: 
                 aria-pressed={active}
                 onClick={() => setups.pick(choice)}
                 // A border and a filled dot, so that the mark shows without its colour.
-                className={`border-2 px-2 text-left ${active ? 'border-white bg-white/25 font-semibold' : 'border-transparent bg-white/10'}`}
+                // The long name takes a row of its own.
+                className={`border-2 px-2 text-left last:col-span-2 ${active ? 'border-white bg-white/25 font-semibold' : 'border-transparent bg-white/10'}`}
               >
                 <span aria-hidden="true">{active ? '●' : '○'}</span> {choice.name}
               </PanelButton>

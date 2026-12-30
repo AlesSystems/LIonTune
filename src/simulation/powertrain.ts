@@ -1,15 +1,17 @@
 /**
- * Engine, turbo, clutch, gearbox and open differential, from the pedal to the
- * drive torque on each rear wheel.
+ * Engine, turbo, clutch, gearbox, Torque split and differentials, from the pedal to
+ * what each wheel does with the drive torque it gets.
  *
  * Seen through 1st gear, the engine's inertia is about ten times the wheels', so
  * a clutch torque worked out from last step's speeds would oscillate. Instead the
  * torque is solved so that both sides of the clutch end the step at one speed.
  */
 import { createAutomatic } from './automatic'
+import { createDifferential, type Axle, type AxleStep } from './differential'
 import { allowedShare, boosted, peakTorque, torquePerVolume } from './engine'
 import { ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
-import { fromRpm, type Setup } from './setup'
+import { createNearSearch, findRoot } from './rootFinder'
+import { frontShare, fromRpm, type Setup } from './setup'
 import { createTurbo } from './turbo'
 
 /** The engine stays cut until it has dropped this far below the limit. */
@@ -53,6 +55,17 @@ export interface PowertrainState {
   engineSpeedLimit: number
 }
 
+export interface Axles {
+  front: Axle
+  rear: Axle
+}
+
+/** What each axle's left and right wheel do over the step. */
+export interface DrivenStep {
+  front: AxleStep['wheels']
+  rear: AxleStep['wheels']
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 export function createPowertrain(setup: Setup) {
@@ -60,7 +73,14 @@ export function createPowertrain(setup: Setup) {
   const turbo = createTurbo(setup)
   let nextGear = createAutomatic(setup, turbo.steady)
   const capacity = CLUTCH_CAPACITY * peakTorque(setup, turbo.steady)
-  const efficiency = 1 - setup.drivetrainLoss
+  const efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
+  const toFront = frontShare(setup)
+  /** The front and then the rear, with the share of the torque each gets. */
+  const axles = [toFront, 1 - toFront].map((share) => ({
+    share,
+    // A differential lock only acts on an axle the engine drives.
+    split: createDifferential(share > 0 ? setup.differentialLock : 0),
+  }))
   const shiftLength = Math.round(setup.shiftTime / STEP)
 
   let gear = 1
@@ -77,6 +97,13 @@ export function createPowertrain(setup: Setup) {
   let limiting = false
   /** The last step's, where the next search starts. */
   let clutchTorque = 0
+  /**
+   * With a lock, each try of a clutch torque has a search of its own inside it, so
+   * fewer tries are worth it. The engine's inertia alone is the least the excess
+   * can grow with the torque.
+   */
+  const near =
+    setup.differentialLock > 0 ? createNearSearch(STEP / inertia, TOLERANCE) : null
 
   /** Turns of the engine for each turn of the driven wheels, negative in reverse. */
   const overall = (g: number) =>
@@ -99,61 +126,39 @@ export function createPowertrain(setup: Setup) {
   }
 
   /**
-   * The clutch torque between lo and hi at which the clutch's two sides end the
-   * step at the same speed. excess, the gearbox side's speed less the engine's,
-   * rises with the torque. If it can't reach zero the clutch slips at a bound.
-   */
-  function solveClutch(excess: (torque: number) => number, lo: number, hi: number) {
-    const guess = clamp(clutchTorque, lo, hi)
-    const atGuess = excess(guess)
-    if (Math.abs(atGuess) <= TOLERANCE) return guess
-    const bound = atGuess < 0 ? hi : lo
-    if (guess === bound) return bound
-    const atBound = excess(bound)
-    if (atGuess < 0 ? atBound <= 0 : atBound >= 0) return bound
-
-    let [a, atA, b, atB] =
-      atGuess < 0 ? [guess, atGuess, bound, atBound] : [bound, atBound, guess, atGuess]
-    /** Which end moved last, for the Illinois correction. */
-    let moved = 0
-    let middle = guess
-    for (let i = 0; i < 60; i++) {
-      // False position, then plain halving if it has not settled by then.
-      middle = i < 20 ? (a * atB - b * atA) / (atB - atA) : (a + b) / 2
-      const value = excess(middle)
-      // A tyre breaking loose makes a jump, where only the bracket can close.
-      if (Math.abs(value) <= TOLERANCE || b - a <= 1e-9) break
-      if (value < 0) {
-        a = middle
-        atA = value
-        if (moved < 0) atB /= 2
-        moved = -1
-      } else {
-        b = middle
-        atB = value
-        if (moved > 0) atA /= 2
-        moved = 1
-      }
-    }
-    return middle
-  }
-
-  /**
-   * Advances one step and returns the drive torque on each rear wheel, in N·m.
-   * spins are all four wheels' speeds, front left first, and roadSpeed is the
-   * Sedan's own over the ground, in m/s. rearSpinAfter gives the speed the two
-   * rear wheels would end the step at, on average, with a drive torque on each.
+   * Advances one step and returns what each wheel does over it. roadSpeed is the
+   * Sedan's own over the ground, in m/s.
    */
   function step(
     controls: PowertrainControls,
-    spins: readonly number[],
+    wheels: Axles,
     roadSpeed: number,
-    rearSpinAfter: (torque: number) => number,
-  ): number {
+  ): DrivenStep {
+    const both = [wheels.front, wheels.rear]
+    const spins = both.flatMap(([left, right]) => [left.spinSpeed, right.spinSpeed])
+    /** The driven wheels' speeds, weighted by the share of torque each axle gets. */
+    const driven = axles.reduce(
+      (sum, { share }, i) => sum + (share * (both[i]![0].spinSpeed + both[i]![1].spinSpeed)) / 2,
+      0,
+    )
+    /** Each axle's differential divides the torque the axle is given. */
+    const divide = (axleTorque: number) => {
+      const [front, rear] = axles.map(({ share, split }, i) => split(both[i]!, share * axleTorque))
+      return {
+        front: front!,
+        rear: rear!,
+        /** The speed the gearbox's side of the clutch would end the step at, before gearing. */
+        spinSpeed: toFront * front!.spinSpeed + (1 - toFront) * rear!.spinSpeed,
+      }
+    }
+    /** With the clutch open, a lock still ties an axle's wheels together. */
+    const undriven = (): DrivenStep => {
+      const { front, rear } = divide(0)
+      return { front: front.wheels, rear: rear.wheels }
+    }
+
     response +=
       (controls.throttle - response) * (1 - Math.exp(-STEP / setup.throttleResponse))
-    const driven = (spins[2]! + spins[3]!) / 2
-
     if (roadSpeed > ROLLING_SPEED) rolled = true
     const stopped = rolled && roadSpeed < STOPPED_SPEED
     if (stopped) rolled = false
@@ -182,8 +187,11 @@ export function createPowertrain(setup: Setup) {
 
     let throttle = response
     if (gear < 0) {
-      // By the faster wheel, so neither spins far past the reverse top speed.
-      const backwards = -Math.min(spins[2]!, spins[3]!) * setup.wheelRadius
+      // By the fastest driven wheel, so none spins far past the reverse top speed.
+      const drivenSpins = axles.flatMap(({ share }, i) =>
+        share > 0 ? [both[i]![0].spinSpeed, both[i]![1].spinSpeed] : [],
+      )
+      const backwards = -Math.min(...drivenSpins) * setup.wheelRadius
       throttle *= clamp((setup.reverseTopSpeed - backwards) / REVERSE_FADE, 0, 1)
     }
 
@@ -204,24 +212,26 @@ export function createPowertrain(setup: Setup) {
     engineTorque = fuelled * full * boosted(boost) - (1 - fuelled) * resisting
 
     const ratio = overall(gear)
+    // The handbrake holds the rear wheels, so the engine lets go of them.
+    const pulledUp = controls.handbrake > 0 && toFront < 1
     shifting = shiftSteps > 0
     if (shifting) {
       // No drive, while the engine is brought to the new gear's speed. With the
-      // handbrake on, the clutch stays open and the engine stays with the pedal.
-      if (controls.handbrake > 0) freeRev()
+      // handbrake opening the clutch, the engine stays with the pedal instead.
+      if (pulledUp) freeRev()
       else {
         engineSpeed += (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
         engineTorque = 0
       }
       shiftSteps--
       clutchTorque = 0
-      return 0
+      return undriven()
     }
 
-    if (controls.handbrake > 0 || driven * ratio > OVER_REV * limit) {
+    if (pulledUp || driven * ratio > OVER_REV * limit) {
       freeRev()
       clutchTorque = 0
-      return 0
+      return undriven()
     }
 
     // The slipping clutch takes no more than leaves the engine at this speed, which
@@ -236,18 +246,20 @@ export function createPowertrain(setup: Setup) {
     const most = clamp(engineTorque + (givesSpare ? spare : Math.min(0, spare)), 0, capacity)
     const engineAfter = (clutch: number) =>
       engineSpeed + (STEP * (engineTorque - clutch)) / inertia
-    // Equal on both wheels: an open differential. Losses always oppose.
-    const wheelTorque = (clutch: number) =>
-      (clutch * ratio * (clutch >= 0 ? efficiency : 1 / efficiency)) / 2
+    // Losses always oppose.
+    const axleTorque = (clutch: number) =>
+      clutch * ratio * (clutch >= 0 ? efficiency : 1 / efficiency)
+    // In reverse the gearbox turns backwards, but the excess still rises with the torque.
+    const excess = (clutch: number) =>
+      ratio * divide(axleTorque(clutch)).spinSpeed - engineAfter(clutch)
 
-    clutchTorque = solveClutch(
-      (clutch) => ratio * rearSpinAfter(wheelTorque(clutch)) - engineAfter(clutch),
-      -capacity,
-      most,
-    )
+    clutchTorque = near
+      ? near.find(excess, clutchTorque, -capacity, most)
+      : findRoot(excess, clutchTorque, -capacity, most, TOLERANCE)
     // Never below idle: the engine can't stall.
     engineSpeed = clamp(engineAfter(clutchTorque), idle, OVER_REV * limit)
-    return wheelTorque(clutchTorque)
+    const { front, rear } = divide(axleTorque(clutchTorque))
+    return { front: front.wheels, rear: rear.wheels }
   }
 
   const read = (): PowertrainState => ({

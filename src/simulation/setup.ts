@@ -8,6 +8,8 @@ export interface TorquePoint {
 /** rad/s */
 export const fromRpm = (rpm: number) => (rpm * Math.PI) / 30
 
+export type Drivetrain = 'FWD' | 'RWD' | 'AWD'
+
 /** The Sedan's values, in SI units. Every one of them changes how it drives. */
 export interface Setup {
   /** kg */
@@ -58,8 +60,14 @@ export interface Setup {
    * between it and all of it, and the other gears all of it.
    */
   powerDelivery: number
-  /** Share of engine torque lost before the wheels, 0 to 1. */
-  drivetrainLoss: number
+  /** Which wheels the engine drives: the front, the rear or all four. */
+  drivetrain: Drivetrain
+  /** Torque split: the share of drive torque sent to the front in AWD, 0 to 1. */
+  torqueSplit: number
+  /** Differential lock of every driven axle, from 0, open, to 1, locked. */
+  differentialLock: number
+  /** Share of engine torque lost before the wheels, 0 to 1, for each drivetrain. */
+  drivetrainLoss: Readonly<Record<Drivetrain, number>>
   /** Peak grip coefficient of the tyres. */
   peakGrip: number
   /**
@@ -117,6 +125,10 @@ export interface Setup {
   handbrakeTorque: number
 }
 
+/** The share of drive torque that goes to the front wheels. */
+export const frontShare = ({ drivetrain, torqueSplit }: Setup) =>
+  drivetrain === 'FWD' ? 1 : drivetrain === 'RWD' ? 0 : torqueSplit
+
 /** The Sedan's untuned starting values. */
 export const stockSetup: Readonly<Setup> = Object.freeze({
   mass: 1500,
@@ -149,7 +161,10 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   finalDrive: 4.1,
   shiftTime: 0.3,
   powerDelivery: 1,
-  drivetrainLoss: 0.15,
+  drivetrain: 'RWD',
+  torqueSplit: 0.4,
+  differentialLock: 0,
+  drivetrainLoss: Object.freeze({ FWD: 0.12, RWD: 0.15, AWD: 0.2 }),
   peakGrip: 1,
   frontCorneringGrip: 0.93,
   peakSlipRatio: 0.1,
@@ -179,7 +194,7 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   // In a low gear the engine's inertia holds the rear wheels up under braking, so
   // less weight moves forwards. The share leaves the front tyres room for that.
   brakeFrontShare: 0.7,
-  // Enough to lock both rear wheels. The clutch is open while it is held, so the
-  // engine does not drive against it.
+  // Enough to lock both rear wheels. The clutch is open while it is held if the
+  // engine drives them, so it does not drive against it.
   handbrakeTorque: 6000,
 })

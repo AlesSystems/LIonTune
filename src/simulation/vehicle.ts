@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat'
+import type { AxleWheel, WheelStep } from './differential'
 import { emptyWorld, GRAVITY, STEP } from './physicsWorld'
 import { createPowertrain, type PowertrainControls, type PowertrainState } from './powertrain'
 import type { Setup } from './setup'
@@ -202,16 +203,20 @@ export function createVehicle(setup: Setup) {
   }
 
   /**
-   * What one wheel would do over a step with a drive torque on it, in N·m: its
-   * new spin speed and the force the ground gives its tyre, forwards and to the
-   * left. It changes nothing, so the powertrain can try torques out. The brake
-   * opposes spin and can hold the wheel still, but never turns it backwards.
+   * One wheel over the coming step: what it does with a drive torque on it, or
+   * what torque takes it to a spin speed, which a locked differential asks. It
+   * changes nothing, so the powertrain can try things out. The brake opposes spin
+   * and can hold the wheel still, but never turns it backwards.
    */
-  function wheelResponse(wheel: Wheel, brake: number) {
+  function wheelResponse(wheel: Wheel, brake: number): AxleWheel {
     const inertia = setup.wheelInertia
     const radius = setup.wheelRadius
     const { contact } = wheel
-    let turn: (drive: number) => { spinSpeed: number; longitudinal: number; lateral: number }
+    let turn: (drive: number) => WheelStep
+    /** The ground's force on the tyre if the wheel ends the step at a spin speed. */
+    let forceAt = (_spinSpeed: number) => ({ longitudinal: 0, lateral: 0 })
+    /** The most torque the ground and the brake can put against the wheel. */
+    let resistance = brake
 
     if (!contact) {
       turn = (drive) => {
@@ -247,6 +252,8 @@ export function createVehicle(setup: Setup) {
           setup.tyreShape,
         )
       const locked = brake > 0 ? tyre(-speed, carGiveway) : null
+      forceAt = (spinSpeed) => tyre(spinSpeed * radius - speed, carGiveway)
+      resistance += setup.peakGrip * wheel.load * radius
 
       turn = (drive) => {
         const stopping = drive + (inertia * wheel.spinSpeed) / STEP
@@ -272,9 +279,23 @@ export function createVehicle(setup: Setup) {
     // The torque the powertrain settles on is usually the last one it tried.
     let lastDrive = NaN
     let last: ReturnType<typeof turn>
-    return (drive: number) => {
-      if (drive !== lastDrive) last = turn((lastDrive = drive))
-      return last
+    return {
+      spinSpeed: wheel.spinSpeed,
+      withTorque(drive) {
+        if (drive !== lastDrive) last = turn((lastDrive = drive))
+        return last
+      },
+      atSpeed(spinSpeed) {
+        const force = forceAt(spinSpeed)
+        const drive =
+          (inertia * (spinSpeed - wheel.spinSpeed)) / STEP +
+          force.longitudinal * radius +
+          Math.sign(spinSpeed) * brake
+        return { spinSpeed, ...force, drive }
+      },
+      brake,
+      resistance,
+      wheelInertia: inertia,
     }
   }
 
@@ -290,15 +311,16 @@ export function createVehicle(setup: Setup) {
       wheel.steerAngle = wheel.front ? steerAngle(controls.steer, side) : 0
       return wheelResponse(wheel, brake)
     })
-    const rearDrive = powertrain.step(
+    const [frontLeft, frontRight, rearLeft, rearRight] = responses
+    const driven = powertrain.step(
       controls,
-      wheels.map((wheel) => wheel.spinSpeed),
+      { front: [frontLeft!, frontRight!], rear: [rearLeft!, rearRight!] },
       groundSpeed(),
-      (torque) => (responses[2]!(torque).spinSpeed + responses[3]!(torque).spinSpeed) / 2,
     )
+    const outcomes = [...driven.front, ...driven.rear]
 
     for (const [i, wheel] of wheels.entries()) {
-      const tyreForce = responses[i]!(wheel.front ? 0 : rearDrive)
+      const tyreForce = outcomes[i]!
       wheel.spinSpeed = tyreForce.spinSpeed
       wheel.lateralForce = tyreForce.lateral
       wheel.spinAngle += wheel.spinSpeed * STEP

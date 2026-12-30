@@ -1,5 +1,5 @@
 /** Formulas that the tests hold the simulation against, kept apart from its code. */
-import type { Setup } from '../src/simulation/driveSession'
+import { STEP, type Setup, type Snapshot } from '../src/simulation/driveSession'
 
 export const G = 9.80665
 export const AIR_DENSITY = 1.225
@@ -21,4 +21,29 @@ export function fullTorque({ torqueCurve, displacement }: Setup, speed: number) 
     torque = from.torque + along * (to.torque - from.torque)
   }
   return torque * displacement
+}
+
+/**
+ * The drive torque on a wheel over one step in a straight line, in N·m: what its
+ * tyre pushes with, from the Pacejka curve below Peak grip, plus what spins the
+ * wheel up.
+ *
+ * A step solves each tyre's slip for the end of the step as if all four wheels
+ * pushed like it, so the slip behind its force is not quite the snapshot's, which
+ * is measured against the speed the body really reached.
+ */
+export function wheelTorque(values: Setup, before: Snapshot, after: Snapshot, i: number) {
+  const wheel = after.wheels[i]!
+  const reference = Math.max(1, Math.abs(after.forwardSpeed))
+  const stiffness = Math.tan(Math.PI / (2 * values.tyreShape))
+  const gained = after.forwardSpeed - before.forwardSpeed
+  let force = 0
+  for (let j = 0; j < 20; j++) {
+    const slipSpeed = wheel.slip * reference + gained - (4 * STEP * force) / values.mass
+    const sigma = slipSpeed / reference / values.peakSlipRatio
+    force =
+      values.peakGrip * wheel.load * Math.sin(values.tyreShape * Math.atan(stiffness * sigma))
+  }
+  const spinUp = (wheel.spinSpeed - before.wheels[i]!.spinSpeed) / STEP
+  return force * values.wheelRadius + values.wheelInertia * spinUp
 }
