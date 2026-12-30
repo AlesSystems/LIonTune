@@ -4,6 +4,10 @@
 
 The [runtime GLB](../../public/models/concept-01.glb) is authored for LIonTune's Stock setup. This is a separate Phase 6 asset preview. The drive page still uses its existing Sedan.
 
+[Front](views/front.jpg) · [Side](views/side.jpg) · [Rear](views/rear.jpg)
+
+The four studio views use the same car and stance. The side view follows the reference’s arched window line, small rear quarter glass, door strips and unmodified ride height. The front uses separate reflector bowls and amber outer corners. The rear carries a recessed plate pocket and red lenses with a clear band. The physical wheelbase and 620 mm tyre diameter take priority over the varying perspective in the reference.
+
 ## Try it locally
 
 Use the repository's supported Node version and install the locked dependencies with `npm ci`. Start `npm run dev` and open **/preview/sedan/** on the Vite origin. This is a development entry point. The normal production build starts at the drive page.
@@ -76,9 +80,12 @@ car
 | Geometry | 130,378 triangles counting all four wheel instances |
 | Hero colour pass | 65 draw calls and 133,614 submitted triangles |
 | Standalone inspector | 4,241,053 bytes with Three.js and the model embedded |
+| Embedded GLB load in offline Chromium | 1.83 s with the cloud CPU also running Cycles |
 | Blender 4.3.2 generator | 3.12 s for the export, 6.30 s on a repeat under concurrent load |
 
 Times are cloud observations from script entry through export. The repeat produced identical GLB bytes. The browser counters exclude the floor and shadow passes and count both faces of transparent materials. Only the paint uses the physical clearcoat extension. Camera culling can change the totals.
+
+The Node check covers the moving hierarchy and contact plane. The Vite inspector was exercised through all five cameras, then with the network disabled for controls, orbit and reset. The standalone HTML also rendered Hero and Side in an offline Chromium context with no external requests. Managed browser policy blocked direct file navigation, so the standalone check supplied its unmodified HTML to the browser in memory. The studio renders and inspector show the same geometry. The final export drops unused zero-weight coat metadata on the trim.
 
 ## Handoff
 
