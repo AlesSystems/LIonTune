@@ -108,6 +108,33 @@ test('grass lies just outside every edge, and asphalt just inside the edge line'
   expect(kindAt(straight.maxX - inward, 1050)).toBe(KIND.asphalt)
 })
 
+test('faint lines cross the Handling area every 25 m, inside three solid edge lines', () => {
+  // Off the lines both ways, at 13 m into a square.
+  for (let d = 25; d < 300; d += 25) {
+    expect(kindAt(area.minX + d, area.minZ + 13)).toBe(KIND.faint)
+    expect(kindAt(area.minX + 13, area.minZ + d)).toBe(KIND.faint)
+    expect(kindAt(area.minX + d + 12, area.minZ + 13)).toBe(KIND.asphalt)
+    expect(kindAt(area.minX + 13, area.minZ + d + 12)).toBe(KIND.asphalt)
+  }
+  for (let d = 5; d < 300; d += 10) {
+    expect(kindAt(area.maxX - 0.3, area.minZ + d)).toBe(KIND.paint)
+    expect(kindAt(area.minX + d, area.minZ + 0.3)).toBe(KIND.paint)
+    expect(kindAt(area.minX + d, area.maxZ - 0.3)).toBe(KIND.paint)
+  }
+})
+
+test('the circles have radii of 50 and 25 m to the middle of their line', () => {
+  const position = createCircles(testingGround).geometry.getAttribute('position')
+  // Where each circle's middle is, from the start point.
+  for (const [x, z, radius] of [[90, 100, 50], [80, 220, 25]] as const) {
+    const reach = Array.from({ length: position.count }, (_, i) =>
+      Math.hypot(position.getX(i) - x, position.getZ(i) - z),
+    ).filter((r) => r > 1 && r < radius + 5)
+    expect(Math.min(...reach)).toBeCloseTo(radius - 0.25, 3)
+    expect(Math.max(...reach)).toBeCloseTo(radius + 0.25, 3)
+  }
+})
+
 test('the cells tile one flat rectangle without gaps or overlap', () => {
   ground.computeBoundingBox()
   const { min, max } = ground.boundingBox!
