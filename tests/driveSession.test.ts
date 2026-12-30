@@ -584,6 +584,72 @@ test('after a tap on accelerate the brake key still brakes a fast backwards roll
   expect(braked.forwardSpeed).toBeGreaterThan(tapped.forwardSpeed + 3)
 })
 
+/** Spins the Sedan with the handbrake until it slides backwards fast. */
+async function spun() {
+  const session = await at(25)
+  const snapshot = driveUntil(
+    session,
+    { ...left, handbrake: true },
+    (s) => s.forwardSpeed < -8,
+  )
+  return { session, snapshot }
+}
+
+test('in a backwards slide accelerate drives the rear wheels and the Sedan out of it', async () => {
+  const { session, snapshot: sliding } = await spun()
+  expect(sliding.reverseEngaged).toBe(false)
+  let snapshot = sliding
+  let drivenBackwards = 0
+  for (let i = 0; i < 8 / STEP; i++) {
+    snapshot = step(session, accelerate)
+    expect(snapshot.reverseEngaged).toBe(false)
+    // A braked front wheel would turn slower than the ground passes.
+    for (const wheel of snapshot.wheels.slice(0, 2)) {
+      expect(Math.abs(wheel.slip)).toBeLessThan(0.05)
+    }
+    // After half a second the locked rear wheels have rolled up again, so what
+    // slip is left is the drive pushing them forwards against the slide.
+    if (i < 0.5 / STEP || snapshot.forwardSpeed > -2) continue
+    for (const wheel of snapshot.wheels.slice(2)) expect(wheel.slip).toBeGreaterThan(0.005)
+    drivenBackwards += 1
+  }
+  expect(drivenBackwards).toBeGreaterThan(0.25 / STEP)
+  for (const wheel of snapshot.wheels.slice(2)) expect(wheel.spinSpeed).toBeGreaterThan(0)
+  expect(snapshot.forwardSpeed).toBeGreaterThan(5)
+})
+
+test('reverse stays engaged through a tap on accelerate, which brakes', async () => {
+  const session = await createDriveSession(setup, longGround)
+  const reversing = drive(session, brake, 4)
+  expect(reversing.reverseEngaged).toBe(true)
+  expect(drive(session, none, 0.5).reverseEngaged).toBe(true)
+
+  const tapped = drive(session, accelerate, 0.3)
+  expect(tapped.reverseEngaged).toBe(true)
+  for (const wheel of tapped.wheels) expect(wheel.spinSpeed).toBeLessThanOrEqual(0)
+  for (const wheel of tapped.wheels.slice(0, 2)) expect(wheel.slip).toBeGreaterThan(0.01)
+  // The brake key carries on backwards rather than braking.
+  const resumed = drive(session, brake, 2)
+  expect(resumed.forwardSpeed).toBeLessThan(tapped.forwardSpeed)
+
+  expect(drive(session, accelerate, 4).reverseEngaged).toBe(false)
+})
+
+test('the ground velocity is the change of position over time, also in a spin', async () => {
+  const session = await at(25)
+  let snapshot = session.advance(0, none).current
+  for (let i = 0; i < 2 / STEP; i++) {
+    const next = step(session, { ...left, handbrake: true })
+    const x = (next.position.x - snapshot.position.x) / STEP
+    const z = (next.position.z - snapshot.position.z) / STEP
+    // 0.05 m/s allows for rounding in Rapier's 32-bit positions.
+    expect(Math.abs(next.groundVelocity.x - x)).toBeLessThan(0.05)
+    expect(Math.abs(next.groundVelocity.z - z)).toBeLessThan(0.05)
+    expect(next.groundVelocity.y).toBe(0)
+    snapshot = next
+  }
+})
+
 test('the handbrake locks both rear wheels against full drive', async () => {
   const session = await at(15)
   const { wheels } = drive(session, { ...accelerate, handbrake: true }, 0.5)

@@ -12,7 +12,7 @@ export type { WheelState } from './vehicle'
 
 /** Controls held down, by meaning rather than by key. */
 export interface HeldControls {
-  /** Drives forwards, or brakes while rolling backwards. */
+  /** Drives forwards, or brakes while backing up on purpose. */
   accelerate: boolean
   /** Brakes until stopped, then drives backwards. */
   brake: boolean
@@ -28,6 +28,8 @@ export interface Snapshot extends VehicleState {
   step: number
   /** Seconds since the start or the last Reset. */
   time: number
+  /** Backing up on purpose with the brake key, not sliding backwards. */
+  reverseEngaged: boolean
 }
 
 /** The last two snapshots, and how far the clock is from one to the next. */
@@ -83,6 +85,7 @@ export async function createDriveSession(
   const snapshot = (): Snapshot => ({
     step: drive.steps,
     time: drive.steps * STEP,
+    reverseEngaged: drive.reverseEngaged,
     ...drive.vehicle.read(),
   })
   let current = snapshot()
@@ -97,19 +100,23 @@ export async function createDriveSession(
   }
 
   /**
-   * What the keys ask for. The accelerate key drives forwards, or brakes while
-   * rolling backwards. The brake key brakes until the Sedan has stopped moving
-   * over the ground in any direction, which engages reverse.
+   * What the keys ask for. The brake key brakes until the Sedan has stopped
+   * moving over the ground in any direction, which engages reverse. The
+   * accelerate key drives forwards, even in a slide, and brakes only while the
+   * Sedan is backing up with reverse engaged.
    */
   function demand(held: HeldControls): Controls {
     const forwardSpeed = drive.vehicle.forwardSpeed()
-    if (held.accelerate || forwardSpeed > ROLLING_SPEED) drive.reverseEngaged = false
-    else if (held.brake && drive.vehicle.groundSpeed() < STOPPED_SPEED) drive.reverseEngaged = true
+    const backedToRest = held.accelerate && forwardSpeed >= -STOPPED_SPEED
+    if (forwardSpeed > ROLLING_SPEED || backedToRest) drive.reverseEngaged = false
+    else if (held.brake && !held.accelerate && drive.vehicle.groundSpeed() < STOPPED_SPEED)
+      drive.reverseEngaged = true
 
     let driving = held.accelerate
     let braking = held.brake
     let reversing = false
-    if (held.accelerate && !held.brake && forwardSpeed < -STOPPED_SPEED) {
+    // Reverse still engaged means the Sedan has not finished backing up.
+    if (held.accelerate && !held.brake && drive.reverseEngaged) {
       driving = false
       braking = true
     } else if (held.brake && !held.accelerate && drive.reverseEngaged) {

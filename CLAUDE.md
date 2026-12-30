@@ -4,7 +4,7 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-Phase 1 is built and waits for the check on the MacBook.
+Phase 1 is done and checked on the MacBook. Phase 2 is not started.
 
 P opens the Developer panel; its button runs the one-minute frame check (full-screen Chrome, driving, on the MacBook's own display).
 

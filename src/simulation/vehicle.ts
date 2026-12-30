@@ -46,6 +46,8 @@ export interface VehicleState {
   orientation: Quaternion
   /** m/s along the Sedan's nose, negative when reversing. */
   forwardSpeed: number
+  /** m/s over the ground, in world axes, whichever way the nose points. y is zero. */
+  groundVelocity: Vector3
   /** Front left, front right, rear left, rear right. */
   wheels: WheelState[]
 }
@@ -327,6 +329,7 @@ export function createVehicle(setup: Setup) {
       position: vector(position.x, position.y, position.z),
       orientation: { x: orientation.x, y: orientation.y, z: orientation.z, w: orientation.w },
       forwardSpeed: forwardSpeed(),
+      groundVelocity: vector(body.linvel().x, 0, body.linvel().z),
       wheels: wheels.map((wheel) => {
         const { contact } = wheel
         let speed = 0
