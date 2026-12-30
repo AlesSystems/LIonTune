@@ -165,7 +165,9 @@ export const controls: readonly Control[] = [
     max: 2,
     step: 0.05,
     decimals: 2,
-    ...scaled(1 / BAR),
+    // Not by a factor of 1 / BAR, whose rounding would store 1 bar as just under it.
+    show: (value) => value / BAR,
+    store: (shown) => shown * BAR,
   },
   {
     kind: 'number',

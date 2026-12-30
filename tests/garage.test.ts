@@ -87,6 +87,13 @@ describe('the controls', () => {
 })
 
 describe('the Garage model', () => {
+  test('typing the values of a Ready-made setup gives exactly that setup', () => {
+    const garage = createGarage()
+    garage.set('boostPressure', 1)
+    expect(garage.state().values.boostPressure).toBe(100_000)
+    expect(garage.state().picked?.name).toBe('Turbo RWD')
+  })
+
   test('starts with the Stock setup', () => {
     expect(createGarage().setup()).toStrictEqual({ ...stockSetup })
     expect(createGarage().state().picked?.name).toBe('Stock')
