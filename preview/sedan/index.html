@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/favicon-32.png" />
+    <link rel="stylesheet" href="./studio.css" />
+    <title>Concept 01 · LIonTune</title>
+  </head>
+  <body>
+    <header>
+      <img src="/docs/images/logo.jpg" alt="LIonTune" />
+      <h1>Concept 01 <span>Stock sedan</span></h1>
+      <dl>
+        <div><dt>Triangles</dt><dd id="triangles">—</dd></div>
+        <div><dt>Draw calls</dt><dd id="calls">—</dd></div>
+        <div><dt>GLB load</dt><dd id="load">—</dd></div>
+      </dl>
+    </header>
+    <main>
+      <div id="stage">
+        <canvas aria-label="Interactive 3D sedan"></canvas>
+        <p id="status" role="status">Loading Concept 01…</p>
+      </div>
+      <fieldset id="views" aria-label="Camera" disabled>
+        <button data-view="hero">Hero</button>
+        <button data-view="front">Front</button>
+        <button data-view="side">Side</button>
+        <button data-view="rear">Rear</button>
+        <button data-view="cockpit">Cockpit</button>
+        <button id="orbit" aria-pressed="false">
+          <svg width="20" height="18" viewBox="0 0 20 18" aria-hidden="true">
+            <path d="M7 16 4 13l3-3M4 13c10 2 15-1 15-4s-4-5-9-5S1 6 1 9q0 1 1 2" />
+          </svg>
+          Orbit
+        </button>
+      </fieldset>
+    </main>
+    <form>
+      <fieldset id="controls" aria-label="Inspect moving parts" disabled>
+        <div><label for="steer">Steering</label> <output for="steer"></output>
+          <input id="steer" type="range" min="-32" max="32" value="0" />
+        </div>
+        <div><label for="camber">Camber</label> <output for="camber"></output>
+          <input id="camber" type="range" min="-5" max="5" step="0.5" value="0" />
+        </div>
+        <div><label for="spin">Wheel spin</label> <output for="spin"></output>
+          <input id="spin" type="range" min="0" max="360" value="0" />
+        </div>
+        <div><label for="width">Tyre width</label> <output for="width"></output>
+          <input id="width" type="range" min="90" max="110" value="100" />
+        </div>
+        <div><label for="height">Ride height</label> <output for="height"></output>
+          <input id="height" type="range" min="-30" max="30" value="0" />
+        </div>
+        <button id="restore" type="button">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 2v4h4M2 6a6 6 0 1 1 1 6" />
+          </svg>
+          Reset
+        </button>
+      </fieldset>
+    </form>
+    <script type="module" src="./studio.js"></script>
+  </body>
+</html>
