@@ -98,6 +98,7 @@ export const stockSetup: Readonly<Setup> = Object.freeze({
   // Full pedal asks for just under Peak grip, with weight transferred forwards.
   brakeTorque: 4340,
   brakeFrontShare: 0.71,
-  // Well over what the road can turn a rear wheel with, so it locks.
-  handbrakeTorque: 3000,
+  // Enough to lock both rear wheels even against full drive, which adds up to
+  // 930 N·m on each.
+  handbrakeTorque: 6000,
 })
