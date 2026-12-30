@@ -33,7 +33,7 @@ The Sedan's untuned starting values, deliberately slow at 127 hp, without a turb
 _Avoid_: Default config, base car
 
 **Ready-made setup**:
-One of a few fixed setups picked in the Developer panel to compare drives before the garage exists.
+One of the five fixed setups picked in the Developer panel to compare drives before the garage exists. Picking one Resets the Sedan.
 _Avoid_: Preset, tune, configuration
 
 **Automatic**:
@@ -51,6 +51,10 @@ _Avoid_: LSD, diff strength
 **Power delivery**:
 How much of the engine's torque the ECU allows in the low gears. It is a tuned limit and never reacts to wheel slip.
 _Avoid_: Throttle map, pedal map, traction control
+
+**Throttle response**:
+How quickly the engine follows the pedal, from sharp to lazy. It belongs to the engine's tune and is separate from Input ramping.
+_Avoid_: Pedal sensitivity, throttle lag
 
 **Turbo lag**:
 How late boost arrives. More of it means boost takes longer to build and needs higher RPM.
@@ -81,5 +85,5 @@ Putting the Sedan back at its starting point, stopped. It happens on request or 
 _Avoid_: Respawn, restart
 
 **Developer panel**:
-A hidden readout of frame rate, wheel loads and tyre slip for checking the simulation. It is not the player's telemetry.
+A hidden panel for checking the simulation, with readouts such as frame rate, wheel loads, tyre slip and boost, and the Ready-made setups. It is not the player's telemetry.
 _Avoid_: Telemetry, dashboard
