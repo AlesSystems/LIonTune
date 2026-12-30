@@ -56,9 +56,23 @@ export function createKeyboard(): () => HeldControls {
  * one of the held controls: the drive knows nothing of views.
  */
 export function onViewKey(target: EventTarget, press: () => void): void {
-  target.addEventListener('keydown', (event) => {
+  onPress(target, 'KeyC', press)
+}
+
+/**
+ * Calls `press` once for each press of P, which opens and closes the Developer
+ * panel. Returns a function that stops listening.
+ */
+export function onPanelKey(target: EventTarget, press: () => void): () => void {
+  return onPress(target, 'KeyP', press)
+}
+
+function onPress(target: EventTarget, key: string, press: () => void): () => void {
+  const listener = (event: Event) => {
     const { code, repeat, metaKey, ctrlKey, altKey } = event as KeyboardEvent
-    // Leave browser shortcuts such as Cmd+C alone.
-    if (code === 'KeyC' && !repeat && !metaKey && !ctrlKey && !altKey) press()
-  })
+    // Leave browser shortcuts such as Cmd+C and Cmd+P alone.
+    if (code === key && !repeat && !metaKey && !ctrlKey && !altKey) press()
+  }
+  target.addEventListener('keydown', listener)
+  return () => target.removeEventListener('keydown', listener)
 }

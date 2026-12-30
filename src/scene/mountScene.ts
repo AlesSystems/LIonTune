@@ -7,7 +7,12 @@ import {
   WebGLRenderer,
 } from 'three'
 import type { Drag } from '../input/mouse'
-import { testingGround, type DriveSession, type HeldControls } from '../simulation/driveSession'
+import {
+  testingGround,
+  type DriveSession,
+  type HeldControls,
+  type Snapshot,
+} from '../simulation/driveSession'
 import { createChaseView } from './chaseView'
 import { createCockpitView } from './cockpitView'
 import { createGroundShadow } from './groundShadow'
@@ -22,7 +27,8 @@ const MAX_PIXEL_RATIO = 2
 
 /**
  * Draws the scene into the canvas, which CSS sizes to the window, and drives
- * the session from the frame loop.
+ * the session from the frame loop. `onFrame` hears of every frame, with its
+ * timestamp in ms.
  */
 export function mountScene(
   canvas: HTMLCanvasElement,
@@ -30,6 +36,7 @@ export function mountScene(
   wheelRadius: number,
   heldControls: () => HeldControls,
   readDrag: () => Drag,
+  onFrame: (time: number, current: Snapshot) => void,
 ) {
   const renderer = new WebGLRenderer({ canvas, antialias: true })
 
@@ -75,6 +82,7 @@ export function mountScene(
     shadow.update(sedan.car)
     view.update(sedan.car, frame, elapsed, look.update(readDrag(), view.lookLimits, elapsed))
     renderer.render(scene, camera)
+    onFrame(time, frame.current)
   })
 
   return {
