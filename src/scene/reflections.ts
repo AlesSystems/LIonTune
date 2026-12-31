@@ -10,18 +10,21 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three'
+import { HORIZON } from './ground/light'
+import { ZENITH } from './ground/sky'
 
 /**
  * A sky over dark ground, made in code, for the Sedan's paint, glass and metal
  * to mirror. It is brightest at the horizon, which draws a line along the body.
  */
-export function createReflections(renderer: WebGLRenderer, sky: number): Texture {
+export function createReflections(renderer: WebGLRenderer): Texture {
+  const horizon = new Color(HORIZON)
   const bands = [
-    [-1, new Color(0x3c3e42)],
-    [-0.04, new Color(0x6e7073)],
-    [0.04, new Color(0xe4eef8)],
-    [0.45, new Color(sky)],
-    [1, new Color(0x4f86c6)],
+    [-1, new Color(0x3c3b38)],
+    [-0.04, new Color(0x75726a)],
+    [0.04, horizon.clone().lerp(new Color(0xffffff), 0.45)],
+    [0.45, new Color(ZENITH).lerp(horizon, 0.4)],
+    [1, new Color(ZENITH)],
   ] as const
   const sphere = new SphereGeometry(10, 32, 48)
   const colour = new Color()

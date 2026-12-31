@@ -1,10 +1,12 @@
 /**
  * The Testing ground as seen: asphalt and its paint, rubber on it, grass beyond,
- * distance boards and cones. Its sizes come from the simulation's data.
+ * distance boards and cones, and the sky over it. Its sizes come from the
+ * simulation's data.
  */
 import {
   BoxGeometry,
   CanvasTexture,
+  Color,
   ConeGeometry,
   Group,
   InstancedMesh,
@@ -19,11 +21,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { distanceMarkers, type TestingGround } from '../simulation/driveSession'
 import { SLALOM } from './ground/layout'
 import { createCircles, createRubber } from './ground/marks'
+import { createSky } from './ground/sky'
 import { createSurface } from './ground/surface'
-
-export { ASPHALT } from './ground/surface'
+import { noiseTexture } from './ground/textures'
 
 const CONE = 0xe8641e
+/** The boards are unlit, so this keeps them from glowing beside what is lit. */
+const BOARD_BRIGHTNESS = 0.93
 
 /** A board beside the Straight at each marker, on the Sedan's right. */
 function boards(ground: TestingGround, anisotropy: number) {
@@ -78,7 +82,12 @@ function boards(ground: TestingGround, anisotropy: number) {
     }
   })
 
-  return [new Mesh(mergeGeometries(faces), new MeshBasicMaterial({ map: texture })), posts]
+  const sheets = new Mesh(
+    mergeGeometries(faces),
+    new MeshBasicMaterial({ map: texture, color: new Color().setScalar(BOARD_BRIGHTNESS) }),
+  )
+  sheets.castShadow = posts.castShadow = true
+  return [sheets, posts]
 }
 
 /** Cones to weave between. Like the boards, they are only for show. */
@@ -87,7 +96,7 @@ function cones({ handlingArea: area }: TestingGround) {
   const mesh = new InstancedMesh(
     new ConeGeometry(0.22, height, 16),
     // Lifted a little, so the side away from the sun still reads as orange.
-    new MeshStandardMaterial({ color: CONE, emissive: CONE, emissiveIntensity: 0.25, roughness: 0.6 }),
+    new MeshStandardMaterial({ color: CONE, emissive: 0x2a1206, roughness: 0.6 }),
     SLALOM.count,
   )
   const place = new Matrix4()
@@ -95,13 +104,16 @@ function cones({ handlingArea: area }: TestingGround) {
     place.makeTranslation(area.minX + SLALOM.x, height / 2, area.minZ + SLALOM.z + i * SLALOM.spacing)
     mesh.setMatrixAt(i, place)
   }
+  mesh.castShadow = true
   return mesh
 }
 
 export function createTestingGround(ground: TestingGround, anisotropy: number): Group {
   const group = new Group()
+  const noise = noiseTexture(anisotropy)
   group.add(
-    createSurface(ground, anisotropy),
+    createSurface(ground, anisotropy, noise),
+    createSky(noise),
     createCircles(ground),
     createRubber(ground, anisotropy),
     ...boards(ground, anisotropy),

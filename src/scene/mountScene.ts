@@ -1,7 +1,6 @@
 import {
-  Color,
-  DirectionalLight,
-  HemisphereLight,
+  NeutralToneMapping,
+  PCFShadowMap,
   PerspectiveCamera,
   Scene,
   WebGLRenderer,
@@ -15,14 +14,14 @@ import {
 } from '../simulation/driveSession'
 import { createChaseView } from './chaseView'
 import { createCockpitView } from './cockpitView'
+import { castSedanShadows, createFog, createSunlight, EXPOSURE } from './ground/light'
 import { createGroundShadow } from './groundShadow'
 import { createLook } from './look'
 import { createReflections } from './reflections'
 import { createSedan } from './sedan'
-import { ASPHALT, createTestingGround } from './testingGround'
+import { createTestingGround } from './testingGround'
 import type { View } from './view'
 
-const SKY = 0x8ec5ee
 const MAX_PIXEL_RATIO = 2
 
 /**
@@ -39,17 +38,21 @@ export function mountScene(
   onFrame: (time: number, current: Snapshot) => void,
 ) {
   const renderer = new WebGLRenderer({ canvas, antialias: true })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFShadowMap
+  renderer.toneMapping = NeutralToneMapping
+  renderer.toneMappingExposure = EXPOSURE
 
   const scene = new Scene()
-  scene.background = new Color(SKY)
+  scene.fog = createFog()
 
-  const sun = new DirectionalLight(0xfff4e5, 2.5)
-  sun.position.set(30, 50, 20)
-  scene.add(sun, new HemisphereLight(SKY, ASPHALT, 1.2))
+  const sunlight = createSunlight()
+  scene.add(sunlight.sun, sunlight.sun.target, sunlight.fill)
 
   scene.add(createTestingGround(testingGround, renderer.capabilities.getMaxAnisotropy()))
 
-  const sedan = createSedan(wheelRadius, createReflections(renderer, SKY))
+  const sedan = createSedan(wheelRadius, createReflections(renderer))
+  castSedanShadows(sedan.car)
   const shadow = createGroundShadow()
   scene.add(sedan.car, shadow.patch)
 
@@ -81,6 +84,7 @@ export function mountScene(
     sedan.update(frame)
     shadow.update(sedan.car)
     view.update(sedan.car, frame, elapsed, look.update(readDrag(), view.lookLimits, elapsed))
+    sunlight.update(sedan.car.position, camera)
     renderer.render(scene, camera)
     onFrame(time, frame.current)
   })

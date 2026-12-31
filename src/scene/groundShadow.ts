@@ -8,6 +8,8 @@ const DETAIL = 40
 const BEHIND = 0.08
 /** Just above the ground, in m. */
 const LIFT = 0.012
+/** Light, as the sun's own shadow lies beside it. */
+const OPACITY = 0.55
 
 /** A soft dark patch under the Sedan, which anchors it to the ground. */
 export function createGroundShadow() {
@@ -24,7 +26,12 @@ export function createGroundShadow() {
   const geometry = new PlaneGeometry(WIDTH, LENGTH).rotateX(-Math.PI / 2)
   const patch = new Mesh(
     geometry,
-    new MeshBasicMaterial({ map: new CanvasTexture(tile), transparent: true, depthWrite: false }),
+    new MeshBasicMaterial({
+      map: new CanvasTexture(tile),
+      opacity: OPACITY,
+      transparent: true,
+      depthWrite: false,
+    }),
   )
   const nose = new Vector3()
 
