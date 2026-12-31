@@ -18,11 +18,13 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { distanceMarkers, type TestingGround } from '../../simulation/driveSession'
-import { CIRCLES, PAINT, SLALOM } from './layout'
+import { CIRCLES, SLALOM } from './layout'
 import { random } from './random'
 
 /** The circles are wider than the straight lines, to be seen across the Handling area. */
 const CIRCLE_LINE = 0.5
+/** A little under the straight lines' white, as the circles show no wear. */
+const CIRCLE_PAINT = 0xdddcd3
 /** A tyre's track, and how far the wheels of a pair run from the Sedan's middle, in m. */
 const TRACK = 0.24
 const WHEELS = [-0.8, 0.8]
@@ -45,10 +47,11 @@ export function createCircles({ handlingArea: area }: TestingGround) {
   )
   const mesh = new Mesh(
     mergeGeometries(shapes),
-    new MeshStandardMaterial({ color: PAINT, roughness: 0.95, ...onTheGround }),
+    new MeshStandardMaterial({ color: CIRCLE_PAINT, roughness: 0.96, ...onTheGround }),
   )
   // After the asphalt it lies on.
   mesh.renderOrder = 1
+  mesh.receiveShadow = true
   return mesh
 }
 
@@ -126,7 +129,7 @@ export function createRubber(ground: TestingGround, anisotropy: number) {
   }
 
   // Launches from the start line: offset from the middle, length, darkness.
-  for (const [offset, length, dark] of [[0.1, 58, 0.55], [-4.9, 36, 0.36], [4.7, 47, 0.3], [-1.1, 22, 0.27]] as const) {
+  for (const [offset, length, dark] of [[0.1, 58, 0.62], [-4.9, 36, 0.4], [4.7, 47, 0.33], [-1.1, 22, 0.3]] as const) {
     const sway = rng.between(-0.6, 0.6)
     for (const wheel of WHEELS) {
       ribbon(
@@ -146,7 +149,7 @@ export function createRubber(ground: TestingGround, anisotropy: number) {
       ribbon(
         (t) => [offset + wheel + sway * t * t, marker.z - length - 3 + t * length],
         length,
-        (t) => 0.5 * t ** 1.4 * Math.min(1, (1 - t) * 14),
+        (t) => 0.55 * t ** 1.4 * Math.min(1, (1 - t) * 14),
       )
     }
   }
@@ -161,7 +164,7 @@ export function createRubber(ground: TestingGround, anisotropy: number) {
       const start = rng.between(0, Math.PI * 2)
       const sweep = rng.between(1.1, 3.6)
       const drift = rng.between(-1, 1)
-      const dark = rng.between(0.2, 0.45)
+      const dark = rng.between(0.22, 0.5)
       for (const wheel of WHEELS) {
         ribbon(
           (t) => {
@@ -178,7 +181,7 @@ export function createRubber(ground: TestingGround, anisotropy: number) {
   // Weaving through the slalom, from a lead-in before the first cone.
   const lead = 14
   const run = SLALOM.spacing * (SLALOM.count - 1) + 2 * lead
-  for (const [shift, swing, dark] of [[0, 2.4, 0.38], [0.5, 3.1, 0.27], [-0.4, 2, 0.23]] as const) {
+  for (const [shift, swing, dark] of [[0, 2.4, 0.42], [0.5, 3.1, 0.3], [-0.4, 2, 0.26]] as const) {
     for (const wheel of WHEELS) {
       ribbon(
         (t) => {

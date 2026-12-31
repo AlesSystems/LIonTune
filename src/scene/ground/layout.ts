@@ -11,7 +11,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { distanceMarkers, type Area, type TestingGround } from '../../simulation/driveSession'
 
-export const PAINT = 0xe6e6e0
+export const PAINT = 0xeeede4
 
 /** What a cell of the grid is, as its `kind` attribute holds it. */
 export const KIND = { asphalt: 0, paint: 1, faint: 2, grass: 3 } as const
@@ -27,8 +27,8 @@ export const SLALOM = { x: 190, z: 60, spacing: 18, count: 8 }
 /** Spacing of the faint squares on the Handling area. */
 const SQUARE = 25
 
-/** The grass reaches this far beyond the areas. */
-const SURROUNDINGS = 1500
+/** The grass reaches this far beyond the areas, to where the haze hides its edge. */
+const SURROUNDINGS = 3000
 /** The largest side of a cell near the areas. */
 const CELL = 20
 const LINE = 0.3
@@ -58,7 +58,7 @@ const inside = (area: Area, x: number, z: number) =>
 
 /** Sorted cuts through one axis, with no gap near the areas wider than CELL. */
 function cuts(from: number, to: number, edges: number[]) {
-  const far = [30, 70, 150, 310, 630, SURROUNDINGS]
+  const far = [30, 70, 150, 310, 630, 1500, SURROUNDINGS]
   const sorted = [from, to, ...edges, ...far.flatMap((d) => [from - d, to + d])].sort(
     (a, b) => a - b,
   )
