@@ -4,7 +4,7 @@ A physics-based car tuning and driving simulator that runs in the browser. The c
 
 ## Status
 
-Phases 1 and 2 are done and checked on the MacBook. Since Phase 2 (#36) the engine, with an optional turbo, and the five-speed Automatic drive the front wheels, the rear wheels or all four, with an open or locked differential, and M switches to Manual. Phase 3 (#46) is built and waits for the check on the MacBook (#52): the Garage changes the engine, turbo, ECU, gears, drivetrain, tyres, brakes, aerodynamics and weight live, keeps the current Setup and Saved setups in the browser, and exports and imports Saved setups as a file.
+Phases 1, 2 and 3 are done and checked on the MacBook. Since Phase 2 (#36) the engine, with an optional turbo, and the five-speed Automatic drive the front wheels, the rear wheels or all four, with an open or locked differential, and M switches to Manual. Since Phase 3 (#46) the Garage changes the engine, turbo, ECU, gears, drivetrain, tyres, brakes, aerodynamics and weight live, keeps the current Setup and Saved setups in the browser, and exports and imports Saved setups as a file.
 
 G opens the Garage, which also loads the five Ready-made setups and the Saved setups. P opens the Developer panel, whose frame check button runs the one-minute frame check (full-screen Chrome, driving, on the MacBook's own display).
 
@@ -25,7 +25,7 @@ Needs Node 22 (22.12 or later), 24, or 26 and later.
 - `src/simulation/`: physics. No React, Three.js or browser features. `driveSession.ts` is its only entry for the scene, the Garage and tests. `controls.ts` describes each tuned value once, `powertrain.ts` holds the engine, clutch, gearbox and Torque split, `differential.ts` each driven axle's differential, `rootFinder.ts` the search both use, `automatic.ts` the choice of gear, `engine.ts` the torque curve and Shift points, `turbo.ts` the boost, `vehicle.ts` the chassis, brakes, aerodynamics and weight, `tyre.ts` the tyre forces, and `readyMadeSetups.ts` the Ready-made setups
 - `src/garage/`: the Garage model (`garage.ts`), which holds the tuned values, the Setups and whether there are unsaved changes, and passes each change to the drive. `storedSetup.ts` is the form a Setup is kept in and the checks on anything read back, `setupFile.ts` the file that Saved setups are exported to and imported from, `setupStore.ts` the storage it is given, with an in-memory one for the tests, and `indexedDbStore.ts` the browser's. No React, and no browser features except in `indexedDbStore.ts`
 - `src/input/`: reports which controls the keyboard holds, the view and panel keys and mouse drags. The keys rest while a text field has the focus
-- `src/scene/`: plain Three.js; its frame loop runs outside React
+- `src/scene/`: plain Three.js; its frame loop runs outside React. `ground/` holds the look of the Testing ground: paint layout, surface shader, marks and textures made in code
 - `src/interface/`: React, for menus and on-screen text
 - `tests/`: Vitest tests, run in Node
 - `public/`: files copied as they are into the build, such as the tab icons
