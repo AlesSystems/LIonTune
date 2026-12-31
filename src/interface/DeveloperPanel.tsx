@@ -1,5 +1,4 @@
-import { useCallback, type ComponentProps } from 'react'
-import { readyMadeSetups } from '../simulation/driveSession'
+import { useCallback } from 'react'
 import {
   CHECK_DURATION_MS,
   FRAME_LIMIT_MS,
@@ -7,8 +6,8 @@ import {
   JITTER_MS,
   PASS_PERCENT,
 } from './frameCheck'
+import { PanelButton } from './PanelButton'
 import type { Readout } from './readout'
-import type { SetupPicker } from './setupPicker'
 import { useSampled } from './useSampled'
 
 /** In the snapshot's order, which fills the grid as seen from above. */
@@ -22,25 +21,11 @@ function fixed(value: number, digits: number) {
   return Number(text) === 0 ? (0).toFixed(digits) : text
 }
 
-/** A button that never takes the focus, so Space stays the handbrake. */
-function PanelButton(props: ComponentProps<'button'>) {
-  return (
-    <button
-      type="button"
-      tabIndex={-1}
-      onMouseDown={(event) => event.preventDefault()}
-      {...props}
-      className={`pointer-events-auto cursor-pointer rounded py-1 hover:bg-white/25 ${props.className}`}
-    />
-  )
-}
-
 /**
- * Frame rate, the Ready-made setups, boost and engine torque, each wheel's load
- * and slip, and the one-minute frame check.
+ * Frame rate, boost and engine torque, each wheel's load and slip, and the
+ * one-minute frame check.
  */
-export function DeveloperPanel({ readout, setups }: { readout: Readout; setups: SetupPicker }) {
-  const picked = useSampled(useCallback(() => setups.picked(), [setups]))
+export function DeveloperPanel({ readout }: { readout: Readout }) {
   const { rate, boost, torque, wheels, status, canvas } = useSampled(
     useCallback(() => {
       const snapshot = readout.snapshot()
@@ -58,34 +43,11 @@ export function DeveloperPanel({ readout, setups }: { readout: Readout; setups: 
   return (
     <section
       aria-label="Developer panel"
-      className="absolute top-3 right-3 max-h-[calc(100%-1.5rem)] w-72 overflow-y-auto rounded-lg bg-slate-950/80 px-3 py-2 text-xs text-white tabular-nums"
+      className="pointer-events-auto min-h-0 overflow-y-auto rounded-lg bg-slate-950/80 px-3 py-2 text-xs text-white tabular-nums"
     >
       <div className="flex justify-between font-semibold">
         <h2>Developer panel</h2>
         <span data-testid="rate">{rate === undefined ? '–' : rate.toFixed(0)} FPS</span>
-      </div>
-
-      <div role="group" aria-labelledby="setups-heading" className="mt-1.5">
-        <h3 id="setups-heading" className="font-semibold">
-          Ready-made setups
-        </h3>
-        <div className="mt-1 grid grid-cols-2 gap-1">
-          {readyMadeSetups.map((choice) => {
-            const active = choice === picked
-            return (
-              <PanelButton
-                key={choice.name}
-                aria-pressed={active}
-                onClick={() => setups.pick(choice)}
-                // A border and a filled dot, so that the mark shows without its colour.
-                // The long name takes a row of its own.
-                className={`border-2 px-2 text-left last:col-span-2 ${active ? 'border-white bg-white/25 font-semibold' : 'border-transparent bg-white/10'}`}
-              >
-                <span aria-hidden="true">{active ? '●' : '○'}</span> {choice.name}
-              </PanelButton>
-            )
-          })}
-        </div>
       </div>
 
       <dl data-testid="engine" className="mt-1.5 rounded bg-white/10 px-2 py-1">

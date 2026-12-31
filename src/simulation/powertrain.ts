@@ -8,7 +8,7 @@
  */
 import { createAutomatic, type Rolling } from './automatic'
 import { createDifferential, type Axle, type AxleStep } from './differential'
-import { allowedShare, boosted, peakTorque, torquePerVolume } from './engine'
+import { allowedShare, boosted, peakFigures, torquePerVolume } from './engine'
 import { ROLLING_SPEED, STEP, STOPPED_SPEED } from './physicsWorld'
 import { createNearSearch, findRoot } from './rootFinder'
 import { frontShare, fromRpm, type Setup } from './setup'
@@ -68,25 +68,49 @@ export interface DrivenStep {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
-export function createPowertrain(setup: Setup) {
-  const { idleSpeed: idle, engineSpeedLimit: limit, engineInertia: inertia } = setup
+export function createPowertrain(initial: Setup) {
+  let setup = initial
+  const { idleSpeed: idle, engineInertia: inertia } = setup
   const turbo = createTurbo(setup)
   let nextGear = createAutomatic(setup, turbo.steady)
-  const capacity = CLUTCH_CAPACITY * peakTorque(setup, turbo.steady)
-  const efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
-  const toFront = frontShare(setup)
+  // What follows from the values, worked out again by a Live adjustment.
+  let limit = 0
+  let capacity = 0
+  let efficiency = 0
+  let toFront = 0
   /** The front and then the rear, with the share of the torque each gets. */
-  const axles = [toFront, 1 - toFront].map((share) => ({
-    share,
-    // A differential lock only acts on an axle the engine drives.
-    split: createDifferential(share > 0 ? setup.differentialLock : 0),
-  }))
+  const axles = [0, 1].map(() => ({ share: 0, split: createDifferential(0) }))
+  /**
+   * With a lock, each try of a clutch torque has a search of its own inside it, so
+   * fewer tries are worth it. The engine's inertia alone is the least the excess
+   * can grow with the torque.
+   */
+  let clutchSearch: ReturnType<typeof createNearSearch> | null = null
+  function derive() {
+    limit = setup.engineSpeedLimit
+    capacity = CLUTCH_CAPACITY * peakFigures(setup, turbo.steady).torque
+    efficiency = 1 - setup.drivetrainLoss[setup.drivetrain]
+    toFront = frontShare(setup)
+    for (const [i, axle] of axles.entries()) {
+      axle.share = i === 0 ? toFront : 1 - toFront
+      // A differential lock only acts on an axle the engine drives.
+      axle.split.adjust(axle.share > 0 ? setup.differentialLock : 0)
+    }
+    if (setup.differentialLock === 0) clutchSearch = null
+    else clutchSearch ??= createNearSearch(STEP / inertia, TOLERANCE)
+  }
+  derive()
   const shiftLength = Math.round(setup.shiftTime / STEP)
 
   let gear = 1
   /** Steps left of the change of gear in progress. */
   let shiftSteps = 0
   let shifting = false
+  /**
+   * A Live adjustment has changed, during this change of gear, what the engine is
+   * brought to: the gearing, the driven wheels or the RPM limit.
+   */
+  let retargeted = false
   /** The Sedan has been rolling and has not come to a stop since. */
   let rolled = false
   let wasManual = false
@@ -97,13 +121,6 @@ export function createPowertrain(setup: Setup) {
   let limiting = false
   /** The last step's, where the next search starts. */
   let clutchTorque = 0
-  /**
-   * With a lock, each try of a clutch torque has a search of its own inside it, so
-   * fewer tries are worth it. The engine's inertia alone is the least the excess
-   * can grow with the torque.
-   */
-  const clutchSearch =
-    setup.differentialLock > 0 ? createNearSearch(STEP / inertia, TOLERANCE) : null
 
   /** Turns of the engine for each turn of the driven wheels, negative in reverse. */
   const overall = (g: number) =>
@@ -119,9 +136,16 @@ export function createPowertrain(setup: Setup) {
     return press < 0 && gear > 1 && !overRevs ? gear - 1 : gear
   }
 
+  /**
+   * Only a lowered limit leaves the engine faster than the clutch ever lets it get.
+   * Its speed then falls from where it is, not to the limit in one step.
+   */
+  const overRevving = () => engineSpeed > OVER_REV * limit
+
   /** The engine on its own for a step, with the clutch open. */
   function freeRev() {
-    engineSpeed = clamp(engineSpeed + (STEP * engineTorque) / inertia, idle, limit)
+    const most = overRevving() ? engineSpeed : limit
+    engineSpeed = clamp(engineSpeed + (STEP * engineTorque) / inertia, idle, most)
   }
 
   /** The gear wanted now: by the direction of travel, the player or the Automatic. */
@@ -193,6 +217,7 @@ export function createPowertrain(setup: Setup) {
     if (wanted !== gear) {
       gear = wanted
       shiftSteps = shiftLength
+      retargeted = false
     }
 
     let throttle = response
@@ -228,9 +253,17 @@ export function createPowertrain(setup: Setup) {
     if (shifting) {
       // No drive, while the engine is brought to the new gear's speed. With the
       // handbrake opening the clutch, the engine stays with the pedal instead.
-      if (handbrakeOpensClutch) freeRev()
+      // So does one past a lowered limit, if the new gear would leave it there too.
+      if (handbrakeOpensClutch || (overRevving() && driven * ratio > limit)) freeRev()
       else {
-        engineSpeed += (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
+        let change = (clamp(driven * ratio, idle, limit) - engineSpeed) / shiftSteps
+        // New gearing or a new limit in a shift can leave more to make up than the
+        // steps left allow for. No faster than the clutch could, so no jump.
+        if (retargeted) {
+          const most = (STEP * capacity) / inertia
+          change = clamp(change, -most, most)
+        }
+        engineSpeed += change
         engineTorque = 0
       }
       shiftSteps--
@@ -267,9 +300,25 @@ export function createPowertrain(setup: Setup) {
       ? clutchSearch.find(excess, clutchTorque, -capacity, most)
       : findRoot(excess, clutchTorque, -capacity, most, TOLERANCE)
     // Never below idle: the engine can't stall.
-    engineSpeed = clamp(engineAfter(clutchTorque), idle, OVER_REV * limit)
+    const fastest = Math.max(OVER_REV * limit, engineSpeed)
+    engineSpeed = clamp(engineAfter(clutchTorque), idle, fastest)
     const { front, rear } = divide(axleTorque(clutchTorque))
     return { front: front.wheels, rear: rear.wheels }
+  }
+
+  /** What fixes the engine speed that goes with the wheels' speeds. */
+  const gearing = () =>
+    [...setup.gearRatios.map((_, i) => overall(i + 1)), overall(-1), toFront].join()
+
+  /** Takes other values, and keeps everything that is moving. */
+  function adjust(next: Setup) {
+    const [before, limited] = [gearing(), limit]
+    setup = next
+    // The turbo first, as what follows from the values counts its boost.
+    turbo.adjust(setup)
+    derive()
+    nextGear.adjust(setup)
+    if (gearing() !== before || limit !== limited) retargeted = true
   }
 
   const read = (): PowertrainState => ({
@@ -281,5 +330,5 @@ export function createPowertrain(setup: Setup) {
     engineSpeedLimit: limit,
   })
 
-  return { step, read }
+  return { step, read, adjust }
 }

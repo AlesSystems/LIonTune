@@ -9,11 +9,20 @@ import { fromRpm, type Setup } from './setup'
 const FULL_BOOST_SPEED = fromRpm(2000)
 const FULL_BOOST_SPEED_PER_LAG = fromRpm(2000)
 
-export function createTurbo({ boostPressure, turboLag }: Setup) {
-  const fullSpeed = FULL_BOOST_SPEED + FULL_BOOST_SPEED_PER_LAG * turboLag
+export function createTurbo(setup: Setup) {
+  let boostPressure = 0
+  let fullSpeed = 0
   /** The share of the way to the target covered in one step: all of it without lag. */
-  const approach = turboLag > 0 ? 1 - Math.exp(-STEP / turboLag) : 1
+  let approach = 1
   let boost = 0
+
+  /** Takes other values. The boost already built stays. */
+  function adjust({ boostPressure: pressure, turboLag }: Setup) {
+    boostPressure = pressure
+    fullSpeed = FULL_BOOST_SPEED + FULL_BOOST_SPEED_PER_LAG * turboLag
+    approach = turboLag > 0 ? 1 - Math.exp(-STEP / turboLag) : 1
+  }
+  adjust(setup)
 
   /**
    * The boost that full throttle settles at, at an engine speed in rad/s: none up
@@ -28,5 +37,5 @@ export function createTurbo({ boostPressure, turboLag }: Setup) {
     return boost
   }
 
-  return { steady, step, read: () => boost }
+  return { steady, step, adjust, read: () => boost }
 }

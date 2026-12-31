@@ -52,8 +52,11 @@ const stepOf = (left: WheelStep, right: WheelStep): AxleStep => ({
   spinSpeed: (left.spinSpeed + right.spinSpeed) / 2,
 })
 
+const lockTorque = (lock: number) =>
+  lock < 1 ? (HALF_LOCK_TORQUE * lock) / (1 - lock) : Infinity
+
 export function createDifferential(lock: number) {
-  const limit = lock < 1 ? (HALF_LOCK_TORQUE * lock) / (1 - lock) : Infinity
+  let limit = lockTorque(lock)
   /** Which way the lock was at its limit last time: 1 or -1, or 0 if it was not. */
   let atLimit = 0
   /** The two wheels' one speed last time, and the axle torque that took. */
@@ -120,7 +123,7 @@ export function createDifferential(lock: number) {
     return atLimit === 0 ? step : give(axle, torque, atLimit * limit)
   }
 
-  return function split(axle: Axle, torque: number): AxleStep {
+  function split(axle: Axle, torque: number): AxleStep {
     // Open, the wheels themselves remember what they were last asked.
     if (limit === 0) return give(axle, torque, 0)
     if (cached?.axle !== axle || cached.torque !== torque) {
@@ -128,4 +131,15 @@ export function createDifferential(lock: number) {
     }
     return cached.result
   }
+
+  /** Takes another lock. The same one changes nothing. */
+  function adjust(next: number) {
+    if (lockTorque(next) === limit) return
+    limit = lockTorque(next)
+    // Which way the old lock was at its limit says nothing about the new one.
+    atLimit = 0
+    cached = null
+  }
+
+  return Object.assign(split, { adjust })
 }

@@ -18,8 +18,9 @@ export interface Setup {
   displacement: number
   /**
    * The engine's torque at full throttle for each m³ of displacement, in N·m,
-   * by engine speed in rad/s. It is linear between the points and level beyond
-   * the first and last.
+   * by engine speed in rad/s. It is linear between the points and level below
+   * the first. Past the last it carries on along the last section, down to no
+   * torque.
    */
   torqueCurve: readonly TorquePoint[]
   /** Where the engine cuts, in rad/s. */

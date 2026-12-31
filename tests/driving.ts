@@ -32,6 +32,23 @@ export function record(session: DriveSession, held: HeldControls, seconds: numbe
   return snapshots
 }
 
+/** Holds the keys until a condition is met, and returns the snapshot that met it. */
+export function driveUntil(
+  session: DriveSession,
+  held: HeldControls,
+  done: (snapshot: Snapshot) => boolean,
+) {
+  for (let i = 0; i < 60 / STEP; i++) {
+    const snapshot = step(session, held)
+    if (done(snapshot)) return snapshot
+  }
+  throw new Error('the Sedan never got there')
+}
+
+/** How far the engine speed ever moves in one step of a run, in rad/s. */
+export const largestJump = (run: Snapshot[]) =>
+  Math.max(...run.slice(1).map((s, i) => Math.abs(s.engineSpeed - run[i]!.engineSpeed)))
+
 /** The values of a Ready-made setup. */
 export const named = (name: string) => readyMadeSetups.find((choice) => choice.name === name)!.setup
 

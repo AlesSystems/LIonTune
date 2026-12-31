@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import type { AxleWheel, WheelStep } from './differential'
 import { emptyWorld, GRAVITY, STEP } from './physicsWorld'
 import { createPowertrain, type PowertrainControls, type PowertrainState } from './powertrain'
-import type { Setup } from './setup'
+import { stockSetup, type Setup } from './setup'
 import { solveTyreForce } from './tyre'
 import { add, cross, dot, length, rotate, scale, vector, type Quaternion, type Vector3 } from './vector'
 
@@ -57,6 +57,25 @@ const STATIC_LENGTH = 0.3
 /** Below this speed, in m/s, slip is measured against it instead of the ground speed. */
 const SLIP_REFERENCE_SPEED = 1
 
+/** The front axle's place ahead of the centre of gravity, in m. */
+const frontAxle = ({ wheelbase, frontWeightShare }: Readonly<Setup>) =>
+  wheelbase * (1 - frontWeightShare)
+
+/**
+ * The shell's place ahead of the centre of gravity, in m. It stays at one place on
+ * the car, the one that has it at the centre of gravity in the Stock setup.
+ */
+const shellPlace = (setup: Setup) => frontAxle(setup) - frontAxle(stockSetup)
+
+/** The centre of gravity is the body's origin. */
+const massProperties = ({ mass, pitchGyration, yawGyration, rollGyration }: Setup) =>
+  [
+    mass,
+    vector(0, 0, 0),
+    vector(mass * pitchGyration ** 2, mass * yawGyration ** 2, mass * rollGyration ** 2),
+    { x: 0, y: 0, z: 0, w: 1 },
+  ] as const
+
 interface Wheel {
   front: boolean
   mount: Vector3
@@ -78,7 +97,8 @@ interface Wheel {
  * The Sedan and the ground under it. It starts at rest at the origin, facing
  * +Z, so its left is +X. Rapier moves the body; every other force is ours.
  */
-export function createVehicle(setup: Setup) {
+export function createVehicle(initial: Setup) {
+  let setup = initial
   const world = emptyWorld()
   const ground = world.createCollider(
     RAPIER.ColliderDesc.cuboid(GROUND_HALF_SIZE, 1, GROUND_HALF_SIZE).setTranslation(0, -1, 0),
@@ -87,38 +107,40 @@ export function createVehicle(setup: Setup) {
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(0, setup.cgHeight, 0)
       .setCanSleep(false)
-      .setAdditionalMassProperties(
-        setup.mass,
-        vector(0, 0, 0),
-        vector(
-          setup.mass * setup.pitchGyration ** 2,
-          setup.mass * setup.yawGyration ** 2,
-          setup.mass * setup.rollGyration ** 2,
-        ),
-        { x: 0, y: 0, z: 0, w: 1 },
-      ),
+      .setAdditionalMassProperties(...massProperties(setup)),
   )
   // The shell only matters if the Sedan touches the ground. It carries no mass.
-  world.createCollider(
-    RAPIER.ColliderDesc.cuboid(0.8, 0.3, 2.3).setTranslation(0, 0.15, 0).setDensity(0),
+  const shell = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.8, 0.3, 2.3)
+      .setTranslation(0, 0.15, shellPlace(setup))
+      .setDensity(0),
     body,
   )
   body.recomputeMassPropertiesFromColliders()
 
-  const frontAxle = setup.wheelbase * (1 - setup.frontWeightShare)
-  const rearAxle = frontAxle - setup.wheelbase
-  const wheels: Wheel[] = [true, true, false, false].map((front, i) => {
+  /**
+   * Where a wheel is mounted, and the free length that has its spring at rest
+   * length under the load it carries at rest.
+   */
+  function mounting(front: boolean, side: number) {
     const share = front ? setup.frontWeightShare : 1 - setup.frontWeightShare
     const springRate = front ? setup.frontSpringRate : setup.rearSpringRate
     const staticLoad = (setup.mass * GRAVITY * share) / 2
     return {
-      front,
       mount: vector(
-        (i % 2 === 0 ? setup.trackWidth : -setup.trackWidth) / 2,
+        (side * setup.trackWidth) / 2,
         STATIC_LENGTH + setup.wheelRadius - setup.cgHeight,
-        front ? frontAxle : rearAxle,
+        front ? frontAxle(setup) : frontAxle(setup) - setup.wheelbase,
       ),
       freeLength: STATIC_LENGTH + staticLoad / springRate,
+    }
+  }
+
+  const wheels: Wheel[] = [true, true, false, false].map((front, i) => {
+    const springRate = front ? setup.frontSpringRate : setup.rearSpringRate
+    return {
+      front,
+      ...mounting(front, i % 2 === 0 ? 1 : -1),
       springRate,
       damperRate: front ? setup.frontDamperRate : setup.rearDamperRate,
       spinAngle: 0,
@@ -390,6 +412,41 @@ export function createVehicle(setup: Setup) {
     }
   }
 
+  /**
+   * Moves the centre of gravity this far forwards on the car. The car stays where
+   * it is, so the body's origin moves along the nose, and takes the velocity that
+   * point of the car already has, so that no wheel changes its speed over the ground.
+   */
+  function moveCentre(forwards: number) {
+    const arm = rotate(body.rotation(), vector(0, 0, forwards))
+    const velocity = add(body.linvel(), cross(body.angvel(), arm))
+    body.setTranslation(add(body.translation(), arm), true)
+    body.setLinvel(velocity, true)
+    shell.setTranslationWrtParent(vector(0, 0.15, shellPlace(setup)))
+  }
+
+  /** A Live adjustment: other values for the same drive, which keeps moving. */
+  function adjust(next: Setup) {
+    const before = setup
+    setup = next
+    powertrain.adjust(next)
+
+    const heavier = next.mass !== before.mass
+    const moved = next.frontWeightShare !== before.frontWeightShare
+    // Only for a change: Rapier's setters can change bits even with equal values.
+    if (!heavier && !moved) return
+    if (heavier) {
+      body.setAdditionalMassProperties(...massProperties(setup), true)
+      body.recomputeMassPropertiesFromColliders()
+    }
+    if (moved) moveCentre(setup.wheelbase * (setup.frontWeightShare - before.frontWeightShare))
+    for (const wheel of wheels) {
+      Object.assign(wheel, mounting(wheel.front, Math.sign(wheel.mount.x)))
+    }
+    // The next step pushes with the loads and contacts found here.
+    senseGround()
+  }
+
   senseGround()
-  return { step, read, forwardSpeed, groundSpeed, free: () => world.free() }
+  return { step, read, adjust, forwardSpeed, groundSpeed, free: () => world.free() }
 }

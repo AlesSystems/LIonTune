@@ -8,6 +8,7 @@ const KEYS = [
   ['C', 'Change view'],
   ['R', 'Reset'],
   ['Drag', 'Look around'],
+  ['G', 'Garage'],
   ['P', 'Developer panel'],
 ] as const
 

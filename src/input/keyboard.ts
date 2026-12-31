@@ -16,6 +16,19 @@ const KEYS: Record<string, keyof HeldControls> = {
   KeyM: 'switchMode',
 }
 
+/** Input types that are dragged or pressed rather than typed into. */
+const UNTYPED = ['button', 'checkbox', 'file', 'radio', 'range']
+
+/**
+ * A text or number field. While one has the focus the driving, view and panel
+ * keys rest, so that typing never steers, shifts or Resets the Sedan.
+ */
+function isField(target: EventTarget | null) {
+  const element = target as { tagName?: string; type?: string; isContentEditable?: boolean } | null
+  if (element?.tagName === 'TEXTAREA' || element?.isContentEditable) return true
+  return element?.tagName === 'INPUT' && !UNTYPED.includes(element.type ?? 'text')
+}
+
 /**
  * Listens to the keyboard and returns a reader of the controls now held, and of
  * any key tapped since the last reading, so that a quick tap is not missed.
@@ -38,7 +51,7 @@ export function createKeyboard(target: EventTarget = window): () => HeldControls
 
   target.addEventListener('keydown', (pressed) => {
     const event = pressed as KeyboardEvent
-    if (!Object.hasOwn(KEYS, event.code)) return
+    if (!Object.hasOwn(KEYS, event.code) || isField(event.target)) return
     // Leave browser shortcuts such as Cmd+R alone.
     if (event.metaKey || event.ctrlKey || event.altKey) return
     // Arrows and Space would otherwise scroll the page.
@@ -49,6 +62,15 @@ export function createKeyboard(target: EventTarget = window): () => HeldControls
   target.addEventListener('keyup', (event) => down.delete((event as KeyboardEvent).code))
   // Releases that happen while another window has focus are never reported.
   target.addEventListener('blur', forget)
+  // The system's file dialog takes the releases of keys held as it opens.
+  target.addEventListener('click', (event) => {
+    const element = event.target as { tagName?: string; type?: string } | null
+    if (element?.tagName === 'INPUT' && element.type === 'file') forget()
+  })
+  // Typing starts: keys still held count as released.
+  target.addEventListener('focusin', (event) => {
+    if (isField(event.target)) forget()
+  })
 
   return () => {
     const held: HeldControls = {
@@ -84,9 +106,18 @@ export function onPanelKey(target: EventTarget, press: () => void): () => void {
   return onPress(target, 'KeyP', press)
 }
 
+/**
+ * Calls `press` once for each press of G, which opens and closes the Garage.
+ * Returns a function that stops listening.
+ */
+export function onGarageKey(target: EventTarget, press: () => void): () => void {
+  return onPress(target, 'KeyG', press)
+}
+
 function onPress(target: EventTarget, key: string, press: () => void): () => void {
   const listener = (event: Event) => {
     const { code, repeat, metaKey, ctrlKey, altKey } = event as KeyboardEvent
+    if (isField(event.target)) return
     // Leave browser shortcuts such as Cmd+C and Cmd+P alone.
     if (code === key && !repeat && !metaKey && !ctrlKey && !altKey) press()
   }
